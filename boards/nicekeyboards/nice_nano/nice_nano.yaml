@@ -1,0 +1,11 @@
+identifier: nice_nano
+name: nice!nano v2
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+  - gnuarmemb
+supported:
+  - gpio
+  - adc
+  - uart

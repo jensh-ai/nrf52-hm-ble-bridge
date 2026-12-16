@@ -1,0 +1,32 @@
+# Build environment for the nice!nano (nRF52840) firmware.
+# Minimal Zephyr workspace: zephyr itself plus the two modules the nRF52840
+# needs (hal_nordic, cmsis), built with the Arm GNU toolchain from Ubuntu.
+
+FROM docker.io/library/ubuntu:24.04
+
+ARG ZEPHYR_VERSION=v4.0.0
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+		ca-certificates git cmake ninja-build file xz-utils \
+		python3 python3-venv \
+		gcc-arm-none-eabi libnewlib-arm-none-eabi \
+	&& rm -rf /var/lib/apt/lists/*
+
+# Python tools in a venv (Ubuntu 24.04 forbids pip into the system python).
+RUN python3 -m venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH
+RUN pip install --no-cache-dir west
+
+WORKDIR /opt/zephyrproject
+RUN git clone --depth 1 -b ${ZEPHYR_VERSION} \
+		https://github.com/zephyrproject-rtos/zephyr.git zephyr \
+	&& pip install --no-cache-dir -r zephyr/scripts/requirements-base.txt \
+	&& west init -l zephyr \
+	&& west update --narrow -o=--depth=1 hal_nordic cmsis
+
+ENV ZEPHYR_BASE=/opt/zephyrproject/zephyr \
+	ZEPHYR_TOOLCHAIN_VARIANT=gnuarmemb \
+	GNUARMEMB_TOOLCHAIN_PATH=/usr
+
+WORKDIR /work/nrf52840-nicenano
