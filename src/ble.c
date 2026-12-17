@@ -18,6 +18,7 @@
 #include "ble.h"
 #include "hmcfg.h"
 #include "bootloader.h"
+#include "blelog.h"
 
 #define RECORD_VERSION		1
 #define RECORD_HDR_LEN		16
@@ -33,6 +34,11 @@
 #define DATA_UUID_VAL	BT_UUID_128_ENCODE(0xcdc20002, 0x500c, 0x4445, 0x9023, 0x0b9e91358410)
 #define CFG_UUID_VAL	BT_UUID_128_ENCODE(0xcdc20003, 0x500c, 0x4445, 0x9023, 0x0b9e91358410)
 #define CTRL_UUID_VAL	BT_UUID_128_ENCODE(0xcdc20004, 0x500c, 0x4445, 0x9023, 0x0b9e91358410)
+#define LOG_UUID_VAL	BT_UUID_128_ENCODE(0xcdc20005, 0x500c, 0x4445, 0x9023, 0x0b9e91358410)
+
+#define LOG_CHUNK_MAX		244	/* ATT MTU 247 - 3 */
+#define LOG_PERIOD_MS		200	/* check for new console output */
+#define LOG_BUSY_MS		20	/* more output pending */
 
 #define CFG_RECORD_VERSION	1
 #define CFG_RECORD_LEN		32
@@ -46,6 +52,14 @@ static struct bt_uuid_128 svc_uuid = BT_UUID_INIT_128(SVC_UUID_VAL);
 static struct bt_uuid_128 data_uuid = BT_UUID_INIT_128(DATA_UUID_VAL);
 static struct bt_uuid_128 cfg_uuid = BT_UUID_INIT_128(CFG_UUID_VAL);
 static struct bt_uuid_128 ctrl_uuid = BT_UUID_INIT_128(CTRL_UUID_VAL);
+static struct bt_uuid_128 log_uuid = BT_UUID_INIT_128(LOG_UUID_VAL);
+
+static struct bt_conn *cur_conn;
+static bool log_enabled;
+static uint32_t log_pos;
+
+static void log_work_fn(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(log_work, log_work_fn);
 
 static K_MUTEX_DEFINE(record_lock);
 static uint8_t record[RECORD_MAX_LEN];
@@ -138,6 +152,24 @@ static ssize_t write_ctrl(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 	return len;
 }
 
+/*
+ * Console log: notifications carry the console output as plain text, in
+ * chunks of up to ATT MTU - 3 bytes. Subscribing first sends what is still
+ * in the ring buffer (up to BLELOG_SIZE characters).
+ */
+static void log_ccc_changed(const struct bt_gatt_attr *attr, uint16_t value)
+{
+	ARG_UNUSED(attr);
+
+	log_enabled = value == BT_GATT_CCC_NOTIFY;
+	if (log_enabled) {
+		uint32_t head = blelog_head();
+
+		log_pos = head > BLELOG_SIZE ? head - BLELOG_SIZE : 0;
+		k_work_reschedule(&log_work, K_NO_WAIT);
+	}
+}
+
 static void ccc_changed(const struct bt_gatt_attr *attr, uint16_t value)
 {
 	ARG_UNUSED(attr);
@@ -156,7 +188,33 @@ BT_GATT_SERVICE_DEFINE(hm_svc,
 			       read_cfg, write_cfg, NULL),
 	BT_GATT_CHARACTERISTIC(&ctrl_uuid.uuid, BT_GATT_CHRC_WRITE,
 			       BT_GATT_PERM_WRITE, NULL, write_ctrl, NULL),
+	BT_GATT_CHARACTERISTIC(&log_uuid.uuid, BT_GATT_CHRC_NOTIFY,
+			       BT_GATT_PERM_NONE, NULL, NULL, NULL),
+	BT_GATT_CCC(log_ccc_changed, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE),
 );
+
+#define LOG_ATTR	(&hm_svc.attrs[8])
+
+static void log_work_fn(struct k_work *work)
+{
+	uint8_t chunk[LOG_CHUNK_MAX];
+	uint32_t pos = log_pos;
+	size_t max;
+	size_t n;
+
+	ARG_UNUSED(work);
+	if (!log_enabled || !cur_conn) {
+		return;
+	}
+
+	max = MIN((size_t)bt_gatt_get_mtu(cur_conn) - 3, sizeof(chunk));
+	n = blelog_copy(&pos, chunk, max);
+	if (n && bt_gatt_notify(cur_conn, LOG_ATTR, chunk, (uint16_t)n) == 0) {
+		log_pos = pos;	/* sent; otherwise retry the same chunk later */
+	}
+	k_work_reschedule(&log_work,
+			  K_MSEC(pos != blelog_head() ? LOG_BUSY_MS : LOG_PERIOD_MS));
+}
 
 static const struct bt_data ad[] = {
 	BT_DATA_BYTES(BT_DATA_FLAGS, (BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR)),
@@ -185,17 +243,23 @@ static K_WORK_DEFINE(adv_work, adv_start);
 
 static void connected(struct bt_conn *conn, uint8_t err)
 {
-	ARG_UNUSED(conn);
 	if (err) {
 		printk("BLE: connection failed (0x%02x)\n", err);
 		return;
+	}
+	if (!cur_conn) {
+		cur_conn = bt_conn_ref(conn);
 	}
 	printk("BLE: connected\n");
 }
 
 static void disconnected(struct bt_conn *conn, uint8_t reason)
 {
-	ARG_UNUSED(conn);
+	if (cur_conn == conn) {
+		bt_conn_unref(cur_conn);
+		cur_conn = NULL;
+	}
+	log_enabled = false;
 	printk("BLE: disconnected (0x%02x)\n", reason);
 }
 

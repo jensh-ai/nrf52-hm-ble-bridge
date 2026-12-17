@@ -14,6 +14,7 @@ target_sources(app PRIVATE
 	src/ble.c
 	src/bootloader.c
 	src/console.c
+	src/blelog.c
 )
 
 # Radio time slots: nrf_flash_sync_*() from the nRF flash driver

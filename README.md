@@ -59,6 +59,7 @@ page needs Chrome or Edge (Web Bluetooth; not Firefox, not Safari/iOS).
 With the page alone you can:
 
 - connect to the bridge and see the values
+- see the console output (collapsible), the same as on USB
 - set the inverter serial number (stored in the chip's flash)
 - update the firmware: start the bootloader over Bluetooth or USB
   (Web Serial, 1200 baud touch), then write the image onto the `NICENANO`

@@ -257,6 +257,7 @@ Device name `HM-BLE Bridge`, advertising the service UUID.
 | Data characteristic (read, notify) | `cdc20002-500c-4445-9023-0b9e91358410` |
 | Config characteristic (read, write) | `cdc20003-500c-4445-9023-0b9e91358410` |
 | Control point (write) | `cdc20004-500c-4445-9023-0b9e91358410` |
+| Console log (notify) | `cdc20005-500c-4445-9023-0b9e91358410` |
 
 After each poll the device notifies the 4-byte sequence number (little
 endian). The client then reads the characteristic, which returns the record
@@ -311,6 +312,12 @@ touch) and uses it from the next poll on.
 
 Write one byte: `0x01` reboots into the UF2 bootloader (the `NICENANO`
 drive appears).
+
+### Console log
+
+Notifications with the USB console output as UTF-8 text, in chunks of up to
+ATT MTU − 3 bytes (the firmware supports an MTU of 247). Subscribing first
+delivers what is still in the 4 KB ring buffer, then new output as it comes.
 
 ### Write window
 

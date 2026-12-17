@@ -17,6 +17,7 @@
 #include "ble.h"
 #include "bootloader.h"
 #include "console.h"
+#include "blelog.h"
 
 #define POLL_INTERVAL_MS	5000
 #define POLL_OFFLINE_MS		30000	/* after FAILS_OFFLINE failed polls */
@@ -174,6 +175,7 @@ int main(void)
 	bool have_data = false;
 	int err;
 
+	blelog_init();
 	bootloader_init();
 	err = hmcfg_init();
 	if (err) {

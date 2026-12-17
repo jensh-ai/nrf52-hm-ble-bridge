@@ -17,6 +17,8 @@ inverter. Protocol and BLE record: `docs/protocol.md`; keep it in sync with
 - `src/hmcfg.[ch]` serial number in flash (settings/NVS); BLE and console
   only make a change pending, the polling thread saves it between radio
   slots (flash writes and radio slots share the link layer mechanism)
+- `src/blelog.[ch]` printk hook keeping the console output in a ring
+  buffer for the BLE console log characteristic
 - `src/console.[ch]` USB console commands, `src/bootloader.[ch]` reboot into
   the UF2 bootloader (1200 baud touch, BLE, console)
 - `.github/workflows/pages.yml` CI: host test, firmware build, GitHub Pages

@@ -86,6 +86,17 @@
 	details[open] summary::before { transform: rotate(90deg); }
 	details summary h2 { margin: 0; }
 	details[open] summary { margin-bottom: 10px; }
+	pre#log {
+		margin: 0;
+		max-height: 360px;
+		overflow: auto;
+		padding: 10px;
+		border-radius: 10px;
+		background: var(--bg);
+		border: 1px solid var(--line);
+		font: 12px/1.45 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+		white-space: pre;
+	}
 </style>
 </head>
 <body>
@@ -151,6 +162,15 @@
 		</p>
 	</section>
 
+	<details id="console" class="card">
+		<summary><h2>Konsole</h2></summary>
+		<pre id="log"></pre>
+		<div class="row">
+			<button id="log-clear" class="secondary">Leeren</button>
+			<span class="hint">Ausgabe des nice!nano wie auf der USB-Konsole.</span>
+		</div>
+	</details>
+
 	<details id="firmware" class="card">
 		<summary><h2>Firmware aktualisieren</h2></summary>
 		<p class="hint" id="fw-available">Firmware auf dieser Seite: wird geladen …</p>
@@ -201,6 +221,8 @@ const SVC_UUID = "cdc20001-500c-4445-9023-0b9e91358410";
 const DATA_UUID = "cdc20002-500c-4445-9023-0b9e91358410";
 const CFG_UUID = "cdc20003-500c-4445-9023-0b9e91358410";
 const CTRL_UUID = "cdc20004-500c-4445-9023-0b9e91358410";
+const LOG_UUID = "cdc20005-500c-4445-9023-0b9e91358410";
+const LOG_MAX_CHARS = 100000;
 
 const CTRL_BOOTLOADER = 0x01;
 const ZEPHYR_USB_VID = 0x2fe3;
@@ -411,11 +433,36 @@ async function setup() {
 	dataChar = await svc.getCharacteristic(DATA_UUID);
 	cfgChar = await svc.getCharacteristic(CFG_UUID);
 	ctrlChar = await svc.getCharacteristic(CTRL_UUID);
+	try {
+		const logChar = await svc.getCharacteristic(LOG_UUID);
+		logChar.addEventListener("characteristicvaluechanged", appendLog);
+		await logChar.startNotifications();
+	} catch (e) {
+		console.warn("no console log characteristic", e);
+	}
 	dataChar.addEventListener("characteristicvaluechanged", readData);
 	await dataChar.startNotifications();
 	$("connect").textContent = "Trennen";
 	await readConfig();
 	await readData();
+}
+
+/* ---- console log ------------------------------------------------------------- */
+
+const logDecoder = new TextDecoder();
+
+function appendLog(ev) {
+	const pre = $("log");
+	const atBottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 20;
+	let text = pre.textContent + logDecoder.decode(ev.target.value, { stream: true });
+
+	if (text.length > LOG_MAX_CHARS) {
+		text = text.slice(text.indexOf("\n", text.length - LOG_MAX_CHARS) + 1);
+	}
+	pre.textContent = text;
+	if (atBottom) {
+		pre.scrollTop = pre.scrollHeight;
+	}
 }
 
 /* ---- configuration ------------------------------------------------------------ */
@@ -616,6 +663,10 @@ async function toggle() {
 }
 
 $("serial-save").addEventListener("click", saveSerial);
+$("log-clear").addEventListener("click", () => { $("log").textContent = ""; });
+$("console").addEventListener("toggle", () => {
+	$("log").scrollTop = $("log").scrollHeight;
+});
 $("boot-ble").addEventListener("click", bootloaderBle);
 $("boot-usb").addEventListener("click", bootloaderUsb);
 $("fw-write").addEventListener("click", writeFirmware);
