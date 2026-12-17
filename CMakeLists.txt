@@ -4,9 +4,17 @@ cmake_minimum_required(VERSION 3.20.0)
 list(APPEND BOARD_ROOT ${CMAKE_CURRENT_LIST_DIR})
 
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
-project(hoymiles_probe)
+project(hoymiles_ble)
 
-target_sources(app PRIVATE src/main.c)
+target_sources(app PRIVATE
+	src/main.c
+	src/hm_proto.c
+	src/hm_radio.c
+	src/ble.c
+)
+
+# Radio time slots: nrf_flash_sync_*() from the nRF flash driver
+target_include_directories(app PRIVATE ${ZEPHYR_BASE}/drivers/flash)
 
 # The inverter serial number stays out of git: it comes from the environment
 # variable INVERTER_SERIAL (or -DINVERTER_SERIAL=... on the command line).

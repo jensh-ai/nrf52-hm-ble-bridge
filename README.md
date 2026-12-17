@@ -1,33 +1,34 @@
 # hoymiles-nrf52-probe
 
-Test firmware for the nice!nano (nRF52840): talks directly to a Hoymiles HM
-inverter, without an nRF24L01+, and prints the received frames on the USB
-console.
+Hoymiles HM inverter to Bluetooth LE bridge on a nice!nano (nRF52840), with
+a Web Bluetooth app.
 
-The nRF52840 radio sends the nRF24-compatible Enhanced ShockBurst frames
-itself. The inverter uses 250 kbit/s, a radio mode the nRF52840 does not
-document any more (`RADIO->MODE = 2`, "Nrf_250Kbit", deprecated). Finding out
-whether it still works is the point of this probe.
+The nRF52840 talks to the inverter directly with its own radio, without an
+nRF24L01+: nRF24-compatible Enhanced ShockBurst at 250 kbit/s, a mode the
+nRF52840 no longer documents (`RADIO->MODE = 2`) but still supports. The
+values are printed on the USB console and offered in a GATT service; the web
+app in `web/` shows them on a phone or PC.
 
-Protocol details (radio addresses, request layout, CRCs, channels) follow
-[AhoyDTU](https://github.com/lumapu/ahoy) (`src/hm/Radio.h`, `NrfRadio.h`,
-`hmInverter.h`, `utils/crc.cpp`).
+Protocol (radio, packets, payload layouts, BLE record): [docs/protocol.md](docs/protocol.md).
+It follows [AhoyDTU](https://github.com/lumapu/ahoy).
 
-## What it does
+Supported: HM-300/350/400 (1 input), HM-600/700/800 (2 inputs),
+HM-1200/1500 (4 inputs). Tested with a 2-input model. Not supported: HMS/HMT
+(868 MHz radio).
 
-- every 2 s: sends a `RealTimeRunData_Debug` request (0x15 / 0x0B, 27 bytes)
-  to the inverter, cycling the TX channel through 3, 23, 40, 61, 75
-- listens 500 ms on the two RX channels AhoyDTU uses for HM inverters
-  (TX + 3 and TX + 2 in the channel list), 5 ms per hop
-- prints every frame that passes the radio CRC as hex, with channel, RSSI,
-  frame number and the result of the inner CRC-8
+## Firmware
+
+- polls the inverter every 5 s (every 30 s after 5 failed polls, e.g. at night)
+- acknowledges every frame and requests missing frames again
+- shares the radio with Bluetooth LE: each exchange runs in a 60 ms time
+  slot granted by the Bluetooth link layer
+- USB console: decoded values, e.g. (invented)
 
 ```
-TX ch03: 15 00 00 00 00 81 00 17 65 80 0B 00 ...
-RX ch61 -62dBm len27 crc8 ok frame 1 | 95 00 00 00 00 ...
+#42 HM-2ch -55dBm  AC 231.8V 1.28A 295.4W 49.98Hz PF 1.000 Q 0.0var -3.5C evt 7
+   DC1 31.2V 5.12A 159.7W  today 845Wh  total 123.456kWh
+   DC2 30.5V 4.98A 151.9W  today 812Wh  total 120.001kWh
 ```
-
-The inverter is only on while the modules get light.
 
 ## Build
 
@@ -35,15 +36,17 @@ The serial number of the inverter (12 digits on its label) is passed at
 build time and never stored in the repository:
 
 ```sh
-INVERTER_SERIAL=114100000000 scripts/build.sh
+INVERTER_SERIAL=114100000000 scripts/build.sh          # build/zephyr/zephyr.uf2
+INVERTER_SERIAL=114100000000 scripts/build.sh flash    # build and flash
+scripts/build.sh test                                  # host test of the protocol code
 ```
 
-The result is `build/zephyr/zephyr.uf2`. The script builds in podman with the
-same image as esp32cam-audio-photo-logger (`containers/zephyr/Containerfile`,
-Zephyr v4.0.0, tag `localhost/esp32cam-logger-zephyr:v4.0.0`), so an existing
-image is reused; otherwise it is built on first use.
+The script builds in podman with the same image as
+esp32cam-audio-photo-logger (`containers/zephyr/Containerfile`, Zephyr
+v4.0.0, tag `localhost/esp32cam-logger-zephyr:v4.0.0`), so an existing image
+is reused; otherwise it is built on first use.
 
-Without the container, in a Zephyr workspace (`ZEPHYR_BASE` set):
+Without the container, in a Zephyr v4.0 workspace (`ZEPHYR_BASE` set):
 
 ```sh
 INVERTER_SERIAL=114100000000 west build -b nice_nano .
@@ -51,13 +54,10 @@ INVERTER_SERIAL=114100000000 west build -b nice_nano .
 
 ## Flash
 
-```sh
-INVERTER_SERIAL=114100000000 scripts/build.sh flash /dev/ttyACM0
-```
-
-Opens the USB port at 1200 baud; the firmware then reboots into the Adafruit
-bootloader in UF2 mode and the script copies the image to the `NICENANO`
-drive. Manually: double-tap reset and copy `zephyr.uf2` to the drive.
+`scripts/build.sh flash [/dev/ttyACM0]` opens the USB port at 1200 baud; the
+firmware then reboots into the Adafruit bootloader in UF2 mode and the
+script copies the image to the `NICENANO` drive. Manually: double-tap reset
+and copy `zephyr.uf2` to the drive.
 
 ## Console
 
@@ -67,8 +67,17 @@ picocom /dev/ttyACM0
 
 On Android, e.g. the app "Serial USB Terminal".
 
-## If nothing is received
+## Web app
 
-1. Radio address conversion in `nrf24_base()` (byte order, bit reversal
-   between nRF24 and nRF52 address registers)
-2. The 250 kbit/s mode itself
+`web/index.html` is a single file without dependencies. Web Bluetooth needs
+Chrome or Edge (Android, Windows, macOS, Linux; not Firefox, not Safari/iOS)
+and a secure context: serve the page via https (e.g. GitHub Pages or an own
+server) or from localhost:
+
+```sh
+cd web && python3 -m http.server 8000    # then open http://localhost:8000
+```
+
+"Verbinden" lists the devices advertising the service; the page shows AC
+power, today's and total energy, grid values, each module, and the power
+history of the session.

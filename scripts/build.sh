@@ -7,6 +7,8 @@
 #                                    touch on its USB port (default /dev/ttyACM0)
 #                                    starts the UF2 bootloader, west flash -r uf2
 #                                    copies the image
+#   scripts/build.sh test            build and run the host test of the
+#                                    protocol code (needs a host C compiler)
 #   scripts/build.sh image           (re)build the container image
 #   scripts/build.sh clean           remove the build directory
 #
@@ -119,12 +121,25 @@ flash()
 		-w /work "$NRF_IMAGE" west flash -d build -r uf2
 }
 
+run_test()
+{
+	local bin=$ROOT/build/test_proto
+
+	mkdir -p "$ROOT/build"
+	${CC:-cc} -Wall -Wextra -Werror -I"$ROOT/src" -o "$bin" \
+		"$ROOT/tests/test_proto.c" "$ROOT/src/hm_proto.c"
+	"$bin"
+}
+
 case "${1:-build}" in
 build)
 	build
 	;;
 flash)
 	flash "${2:-}"
+	;;
+test)
+	run_test
 	;;
 image)
 	build_image
@@ -133,7 +148,7 @@ clean)
 	rm -rf "$ROOT/build" "$ROOT/build.log"
 	;;
 *)
-	sed -n '2,23p' "$0" >&2
+	sed -n '2,25p' "$0" >&2
 	exit 1
 	;;
 esac

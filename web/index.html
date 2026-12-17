@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hoymiles BLE</title>
+<style>
+	:root {
+		--bg: #f4f5f2;
+		--card: #ffffff;
+		--fg: #1d2420;
+		--muted: #6b746e;
+		--accent: #d98c1f;
+		--ok: #2f8f5b;
+		--warn: #c0662b;
+		--line: #e2e5e0;
+	}
+	@media (prefers-color-scheme: dark) {
+		:root {
+			--bg: #141816;
+			--card: #1d2320;
+			--fg: #e9ece9;
+			--muted: #9aa39d;
+			--line: #2c332f;
+		}
+	}
+	* { box-sizing: border-box; }
+	body {
+		margin: 0;
+		font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+		background: var(--bg);
+		color: var(--fg);
+	}
+	main { max-width: 760px; margin: 0 auto; padding: 16px; }
+	header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+	h1 { font-size: 1.25rem; margin: 0; }
+	button {
+		font: inherit;
+		padding: 10px 18px;
+		border: 0;
+		border-radius: 10px;
+		background: var(--accent);
+		color: #fff;
+		cursor: pointer;
+	}
+	button:disabled { opacity: 0.5; cursor: default; }
+	.status { color: var(--muted); font-size: 0.9rem; margin: 8px 0 16px; min-height: 1.4em; }
+	.status .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--muted); }
+	.status.ok .dot { background: var(--ok); }
+	.status.stale .dot { background: var(--warn); }
+	.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+	.hero { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+	.hero .power { font-size: 3rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+	.hero .power small { font-size: 1.2rem; font-weight: 500; color: var(--muted); }
+	.hero .side { text-align: right; color: var(--muted); }
+	.hero .side b { color: var(--fg); font-variant-numeric: tabular-nums; }
+	canvas { width: 100%; height: 120px; display: block; margin-top: 10px; }
+	.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px 16px; }
+	.grid div span { display: block; color: var(--muted); font-size: 0.8rem; }
+	.grid div b { font-variant-numeric: tabular-nums; font-weight: 600; }
+	.dcs { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+	h2 { font-size: 0.95rem; margin: 0 0 10px; color: var(--muted); font-weight: 600; }
+	.hint { color: var(--muted); font-size: 0.85rem; }
+	[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+	<header>
+		<h1>Hoymiles BLE</h1>
+		<button id="connect">Verbinden</button>
+	</header>
+	<div id="status" class="status"><span class="dot"></span><span id="status-text">Nicht verbunden</span></div>
+
+	<p id="unsupported" class="hint" hidden>
+		Dieser Browser unterstützt kein Web Bluetooth. Chrome oder Edge verwenden
+		(Android, Windows, macOS, Linux); die Seite muss über https oder localhost laufen.
+	</p>
+
+	<section id="data" hidden>
+		<div class="card">
+			<div class="hero">
+				<div class="power"><span id="pac">–</span> <small>W</small></div>
+				<div class="side">
+					Heute <b id="yd">–</b> Wh<br>
+					Gesamt <b id="yt">–</b> kWh
+				</div>
+			</div>
+			<canvas id="chart"></canvas>
+		</div>
+
+		<div class="card">
+			<h2>Netz</h2>
+			<div class="grid">
+				<div><span>Spannung</span><b id="uac">–</b> V</div>
+				<div><span>Strom</span><b id="iac">–</b> A</div>
+				<div><span>Frequenz</span><b id="freq">–</b> Hz</div>
+				<div><span>Leistungsfaktor</span><b id="pf">–</b></div>
+				<div><span>Blindleistung</span><b id="q">–</b> var</div>
+				<div><span>Temperatur</span><b id="temp">–</b> °C</div>
+				<div><span>Wirkungsgrad</span><b id="eff">–</b> %</div>
+				<div><span>Events</span><b id="evt">–</b></div>
+			</div>
+		</div>
+
+		<div id="dcs" class="dcs"></div>
+	</section>
+
+	<p class="hint">
+		Werte vom Wechselrichter, gelesen von einem nice!nano (nRF52840) über
+		Bluetooth LE. Der Verlauf gilt nur für diese Sitzung.
+	</p>
+</main>
+
+<script>
+"use strict";
+
+const SVC_UUID = "cdc20001-500c-4445-9023-0b9e91358410";
+const DATA_UUID = "cdc20002-500c-4445-9023-0b9e91358410";
+
+const STATE_NO_DATA = 0;
+const STATE_OK = 1;
+const STATE_STALE = 2;
+
+const HISTORY_MAX = 720;
+
+const $ = (id) => document.getElementById(id);
+
+let device = null;
+let dataChar = null;
+let reading = false;
+let readAgain = false;
+let lastSeq = -1;
+const history = [];
+
+/* ---- record decoding (docs/protocol.md, "BLE interface") ---------------- */
+
+function parseRecord(view) {
+	const r = {
+		version: view.getUint8(0),
+		nDc: view.getUint8(1),
+		state: view.getUint8(2),
+		rssi: view.getInt8(3),
+		seq: view.getUint32(4, true),
+		measuredAt: view.getUint32(8, true),
+		age: view.getUint32(12, true),
+		dc: [],
+	};
+	if (r.version !== 1) {
+		throw new Error("unknown record version " + r.version);
+	}
+	if (r.nDc === 0 || view.byteLength < 32 + 12 * r.nDc) {
+		return r;
+	}
+
+	r.uac = view.getUint16(16, true) / 10;
+	r.iac = view.getUint16(18, true) / 100;
+	r.pac = view.getUint16(20, true) / 10;
+	r.q = view.getInt16(22, true) / 10;
+	r.freq = view.getUint16(24, true) / 100;
+	r.pf = view.getInt16(26, true) / 1000;
+	r.temp = view.getInt16(28, true) / 10;
+	r.evt = view.getUint16(30, true);
+
+	for (let i = 0; i < r.nDc; i++) {
+		const o = 32 + 12 * i;
+		r.dc.push({
+			udc: view.getUint16(o, true) / 10,
+			idc: view.getUint16(o + 2, true) / 100,
+			pdc: view.getUint16(o + 4, true) / 10,
+			yd: view.getUint16(o + 6, true),
+			yt: view.getUint32(o + 8, true),
+		});
+	}
+	return r;
+}
+
+/* ---- display ---------------------------------------------------------------- */
+
+function fmt(v, digits) {
+	return v.toLocaleString("de-DE", {
+		minimumFractionDigits: digits,
+		maximumFractionDigits: digits,
+	});
+}
+
+function setStatus(text, cls) {
+	$("status-text").textContent = text;
+	$("status").className = "status " + (cls || "");
+}
+
+function showRecord(r) {
+	const ageText = r.age < 2 ? "gerade eben" : "vor " + r.age + " s";
+
+	if (r.state === STATE_NO_DATA || r.nDc === 0) {
+		setStatus("Verbunden – noch keine Antwort vom Wechselrichter (z. B. nachts aus)", "stale");
+		return;
+	}
+	if (r.state === STATE_STALE) {
+		setStatus("Wechselrichter antwortet nicht – letzte Werte " + ageText, "stale");
+	} else {
+		setStatus("Aktualisiert " + ageText + " · " + r.rssi + " dBm", "ok");
+	}
+
+	const pdc = r.dc.reduce((s, d) => s + d.pdc, 0);
+	const yd = r.dc.reduce((s, d) => s + d.yd, 0);
+	const yt = r.dc.reduce((s, d) => s + d.yt, 0);
+
+	$("data").hidden = false;
+	$("pac").textContent = fmt(r.pac, 1);
+	$("yd").textContent = fmt(yd, 0);
+	$("yt").textContent = fmt(yt / 1000, 3);
+	$("uac").textContent = fmt(r.uac, 1);
+	$("iac").textContent = fmt(r.iac, 2);
+	$("freq").textContent = fmt(r.freq, 2);
+	$("pf").textContent = fmt(r.pf, 3);
+	$("q").textContent = fmt(r.q, 1);
+	$("temp").textContent = fmt(r.temp, 1);
+	$("eff").textContent = pdc > 0 ? fmt(100 * r.pac / pdc, 1) : "–";
+	$("evt").textContent = r.evt;
+
+	const dcs = $("dcs");
+	dcs.textContent = "";
+	r.dc.forEach((d, i) => {
+		const card = document.createElement("div");
+		card.className = "card";
+		card.innerHTML =
+			"<h2>Modul " + (i + 1) + "</h2><div class=\"grid\">" +
+			"<div><span>Leistung</span><b>" + fmt(d.pdc, 1) + "</b> W</div>" +
+			"<div><span>Spannung</span><b>" + fmt(d.udc, 1) + "</b> V</div>" +
+			"<div><span>Strom</span><b>" + fmt(d.idc, 2) + "</b> A</div>" +
+			"<div><span>Heute</span><b>" + fmt(d.yd, 0) + "</b> Wh</div>" +
+			"<div><span>Gesamt</span><b>" + fmt(d.yt / 1000, 3) + "</b> kWh</div>" +
+			"</div>";
+		dcs.appendChild(card);
+	});
+}
+
+function drawChart() {
+	const canvas = $("chart");
+	const ctx = canvas.getContext("2d");
+	const dpr = window.devicePixelRatio || 1;
+	const w = canvas.clientWidth;
+	const h = canvas.clientHeight;
+	const style = getComputedStyle(document.documentElement);
+
+	/* match the canvas to its CSS size, sharp on high-DPI screens */
+	canvas.width = Math.round(w * dpr);
+	canvas.height = Math.round(h * dpr);
+	ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+	ctx.clearRect(0, 0, w, h);
+	if (history.length < 2) {
+		return;
+	}
+
+	const max = Math.max(10, ...history.map((p) => p.pac)) * 1.1;
+	const t0 = history[0].t;
+	const span = Math.max(60000, history[history.length - 1].t - t0);
+	const x = (t) => (t - t0) / span * (w - 2) + 1;
+	const y = (v) => h - 1 - v / max * (h - 18);
+
+	ctx.beginPath();
+	ctx.moveTo(x(history[0].t), h);
+	history.forEach((p) => ctx.lineTo(x(p.t), y(p.pac)));
+	ctx.lineTo(x(history[history.length - 1].t), h);
+	ctx.closePath();
+	ctx.fillStyle = style.getPropertyValue("--accent").trim() + "33";
+	ctx.fill();
+
+	ctx.beginPath();
+	history.forEach((p, i) => (i ? ctx.lineTo : ctx.moveTo).call(ctx, x(p.t), y(p.pac)));
+	ctx.strokeStyle = style.getPropertyValue("--accent").trim();
+	ctx.lineWidth = 2;
+	ctx.stroke();
+
+	ctx.fillStyle = style.getPropertyValue("--muted").trim();
+	ctx.font = "12px system-ui, sans-serif";
+	ctx.fillText("max " + fmt(max / 1.1, 0) + " W", 4, 12);
+}
+
+/* ---- Bluetooth ---------------------------------------------------------------- */
+
+async function readData() {
+	if (reading) {
+		readAgain = true;
+		return;
+	}
+	reading = true;
+	try {
+		do {
+			readAgain = false;
+			const r = parseRecord(await dataChar.readValue());
+			showRecord(r);
+			if (r.state === STATE_OK && r.nDc > 0 && r.seq !== lastSeq) {
+				history.push({ t: Date.now() - r.age * 1000, pac: r.pac });
+				if (history.length > HISTORY_MAX) {
+					history.shift();
+				}
+				drawChart();
+			}
+			lastSeq = r.seq;
+		} while (readAgain);
+	} catch (e) {
+		console.warn(e);
+	} finally {
+		reading = false;
+	}
+}
+
+async function setup() {
+	setStatus("Verbinde mit " + (device.name || "Gerät") + " …");
+	const server = await device.gatt.connect();
+	const svc = await server.getPrimaryService(SVC_UUID);
+	dataChar = await svc.getCharacteristic(DATA_UUID);
+	dataChar.addEventListener("characteristicvaluechanged", readData);
+	await dataChar.startNotifications();
+	$("connect").textContent = "Trennen";
+	await readData();
+}
+
+async function reconnect() {
+	for (let i = 0; i < 5 && device && !device.gatt.connected; i++) {
+		setStatus("Verbindung verloren, neuer Versuch …", "stale");
+		try {
+			await setup();
+			return;
+		} catch (e) {
+			await new Promise((res) => setTimeout(res, 2000));
+		}
+	}
+	if (device && !device.gatt.connected) {
+		setStatus("Getrennt");
+		$("connect").textContent = "Verbinden";
+	}
+}
+
+async function toggle() {
+	if (device && device.gatt.connected) {
+		const d = device;
+		device = null;
+		d.gatt.disconnect();
+		setStatus("Getrennt");
+		$("connect").textContent = "Verbinden";
+		return;
+	}
+	try {
+		device = await navigator.bluetooth.requestDevice({
+			filters: [{ services: [SVC_UUID] }],
+		});
+		device.addEventListener("gattserverdisconnected", reconnect);
+		await setup();
+	} catch (e) {
+		setStatus(e.name === "NotFoundError" ? "Kein Gerät gewählt" : "Fehler: " + e.message);
+	}
+}
+
+if (!navigator.bluetooth) {
+	$("unsupported").hidden = false;
+	$("connect").disabled = true;
+} else {
+	$("connect").addEventListener("click", toggle);
+}
+
+window.addEventListener("resize", drawChart);
+
+/* Refresh the "x s ago" text while connected */
+setInterval(() => {
+	if (dataChar && device && device.gatt.connected && !reading) {
+		readData();
+	}
+}, 10000);
+</script>
+</body>
+</html>
