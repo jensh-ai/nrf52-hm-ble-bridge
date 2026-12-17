@@ -3,6 +3,9 @@
 Bridge from Hoymiles HM series inverters to Bluetooth LE on a nice!nano
 (nRF52840), with a Web Bluetooth app.
 
+**Web app and firmware: <https://jensh-ai.github.io/hm-ble-bridge/>**
+(Chrome or Edge; see [Web app and firmware on GitHub Pages](#web-app-and-firmware-on-github-pages))
+
 > This is an independent hobby project. It is not affiliated with,
 > endorsed by or supported by Hoymiles. "Hoymiles" and the model names are
 > used only to describe which inverters it works with. The firmware only
