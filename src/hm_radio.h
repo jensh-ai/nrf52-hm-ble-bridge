@@ -6,6 +6,7 @@
 #ifndef HM_RADIO_H
 #define HM_RADIO_H
 
+#include <stdbool.h>
 #include <stdint.h>
 #include "hm_proto.h"
 
@@ -35,6 +36,8 @@ struct hm_xfer {
 	uint8_t rx_count;	/* packets received in this slot */
 	uint8_t rx_channel_idx;	/* channel of the last received frame */
 	uint8_t timeouts;	/* radio waits that timed out (should be 0) */
+	bool ran;		/* the exchange was executed */
+	bool direct;		/* ... without a link layer time slot */
 	struct hm_rx_log log[HM_RX_LOG_MAX];
 	uint8_t log_cnt;	/* entries in log */
 	uint8_t log_lost;	/* packets that did not fit into log */
@@ -51,8 +54,14 @@ void hm_radio_init(void);
 /*
  * Send xfer->tx and receive response frames (acknowledging each) until
  * the response is complete or the slot ends. Blocks the calling thread.
- * Returns 0 or a negative error code (slot not granted).
+ *
+ * radio_free: the caller made sure the Bluetooth link layer does not use
+ * the radio (no connection, advertising stopped); the exchange then runs
+ * directly instead of in a link layer time slot.
+ *
+ * Returns 0, -EAGAIN (crystal oscillator did not start) or the error of
+ * the time slot request (-ETIMEDOUT: slot not granted in time).
  */
-int hm_radio_exchange(struct hm_xfer *xfer);
+int hm_radio_exchange(struct hm_xfer *xfer, bool radio_free);
 
 #endif /* HM_RADIO_H */

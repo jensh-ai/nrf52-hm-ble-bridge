@@ -226,6 +226,45 @@ static const struct bt_data sd[] = {
 		sizeof(CONFIG_BT_DEVICE_NAME) - 1),
 };
 
+static bool adv_paused;
+
+static void count_conn(struct bt_conn *conn, void *data)
+{
+	ARG_UNUSED(conn);
+	(*(int *)data)++;
+}
+
+static void adv_start(struct k_work *work);
+
+bool ble_radio_pause(void)
+{
+	int conns = 0;
+
+	if (cur_conn) {
+		return false;
+	}
+	if (bt_le_adv_stop() != 0) {
+		return false;
+	}
+	adv_paused = true;
+
+	/* a connection may have been set up just before advertising stopped */
+	bt_conn_foreach(BT_CONN_TYPE_LE, count_conn, &conns);
+	if (conns) {
+		ble_radio_resume();
+		return false;
+	}
+	return true;
+}
+
+void ble_radio_resume(void)
+{
+	if (adv_paused) {
+		adv_paused = false;
+		adv_start(NULL);
+	}
+}
+
 static void adv_start(struct k_work *work)
 {
 	static const struct bt_le_adv_param param =
@@ -233,6 +272,9 @@ static void adv_start(struct k_work *work)
 	int err;
 
 	ARG_UNUSED(work);
+	if (adv_paused) {
+		return;	/* ble_radio_resume() restarts it */
+	}
 	err = bt_le_adv_start(&param, ad, ARRAY_SIZE(ad), sd, ARRAY_SIZE(sd));
 	if (err && err != -EALREADY) {
 		printk("BLE: advertising failed (%d)\n", err);

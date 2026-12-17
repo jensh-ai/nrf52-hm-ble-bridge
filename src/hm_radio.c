@@ -281,7 +281,10 @@ static void exchange(struct hm_xfer *x)
 
 static int slot_handler(void *context)
 {
-	exchange(context);
+	struct hm_xfer *x = context;
+
+	exchange(x);
+	x->ran = true;
 	return FLASH_OP_DONE;
 }
 
@@ -329,7 +332,7 @@ static int hfclk_request(struct onoff_client *cli)
 	}
 }
 
-int hm_radio_exchange(struct hm_xfer *x)
+int hm_radio_exchange(struct hm_xfer *x, bool radio_free)
 {
 	struct flash_op_desc op = {
 		.handler = slot_handler,
@@ -339,6 +342,8 @@ int hm_radio_exchange(struct hm_xfer *x)
 	int err;
 
 	x->rx_count = 0;
+	x->ran = false;
+	x->direct = false;
 	radio_timeouts = 0;
 	x->log_cnt = 0;
 	x->log_lost = 0;
@@ -346,16 +351,20 @@ int hm_radio_exchange(struct hm_xfer *x)
 	/* The crystal oscillator must run during the whole slot */
 	err = hfclk_request(&cli);
 	if (err < 0) {
-		return err;
+		return -EAGAIN;
 	}
 
-	if (nrf_flash_sync_is_required()) {
+	if (radio_free || !nrf_flash_sync_is_required()) {
+		/* No Bluetooth activity: the radio is ours */
+		x->direct = true;
+		k_sched_lock();	/* keep other threads off the ACK timing */
+		exchange(x);
+		k_sched_unlock();
+		x->ran = true;
+		err = 0;
+	} else {
 		nrf_flash_sync_set_context(HM_SLOT_MS * 1000);
 		err = nrf_flash_sync_exe(&op);
-	} else {
-		/* Bluetooth not running: the radio is free */
-		exchange(x);
-		err = 0;
 	}
 
 	onoff_release(hfclk_mgr);

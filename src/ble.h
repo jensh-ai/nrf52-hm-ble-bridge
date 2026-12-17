@@ -18,6 +18,14 @@ enum ble_state {
 
 int ble_init(void);
 
+/*
+ * Free the radio for a moment: if no client is connected, stop advertising
+ * and return true; then the radio is unused until ble_radio_resume().
+ * Returns false while connected (use a link layer time slot instead).
+ */
+bool ble_radio_pause(void);
+void ble_radio_resume(void);
+
 /* Publish a new data set (or only a new state with d == NULL) */
 void ble_update(enum ble_state state, const struct hm_data *d, int8_t rssi);
 

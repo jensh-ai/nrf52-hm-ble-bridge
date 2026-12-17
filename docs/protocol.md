@@ -237,12 +237,20 @@ Scaling as for HM-2ch.
 
 ## 7. Sharing the radio with Bluetooth LE
 
-The nRF52840 has one radio. Zephyr's Bluetooth link layer owns it; the
-firmware borrows it in 60 ms time slots granted by the link layer's ticker,
-the mechanism the nRF flash driver uses to write flash while Bluetooth runs
-(`nrf_flash_sync_exe()`). In a slot the firmware sends the request, receives
-and acknowledges frames and restores the radio. A poll uses up to four slots
-(a missing frame is requested again in the next one).
+The nRF52840 has one radio, and Zephyr's Bluetooth link layer owns it. The
+firmware borrows it in one of two ways:
+
+- **No client connected:** advertising is stopped for the exchange (about
+  50 ms), the radio is used directly, then advertising starts again.
+- **Client connected:** the exchange runs in a 60 ms time slot granted by
+  the link layer's ticker, the mechanism the nRF flash driver uses to write
+  flash while Bluetooth runs (`nrf_flash_sync_exe()`). The console marks
+  such requests with `(slot)`.
+
+In both cases the firmware sends the request, receives and acknowledges
+frames and resets the radio afterwards. A poll uses up to four exchanges (a
+missing frame is requested again in the next one). Every wait for the radio
+is bounded, so a radio that does not respond cannot hang the firmware.
 
 To leave room for the slots the device asks for a connection interval of
 100 … 200 ms and advertises every 0.5 s.

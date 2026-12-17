@@ -74,7 +74,8 @@ static void print_hex(const uint8_t *p, size_t len)
 
 static void print_exchange(const struct hm_xfer *x)
 {
-	printk("TX ch%02u:", hm_radio_channel(x->tx_channel_idx));
+	printk("TX ch%02u%s:", hm_radio_channel(x->tx_channel_idx),
+	       x->direct ? "" : " (slot)");
 	print_hex(x->tx, x->tx_len);
 
 	for (int i = 0; i < x->log_cnt; i++) {
@@ -103,6 +104,22 @@ static struct hm_frames frames;
 static struct hm_xfer xfer;
 static uint8_t tx_idx;
 
+/*
+ * Without a Bluetooth client, pause advertising and use the radio directly;
+ * while connected, borrow it in a link layer time slot.
+ */
+static int exchange_once(void)
+{
+	bool free = ble_radio_pause();
+	int err;
+
+	err = hm_radio_exchange(&xfer, free);
+	if (free) {
+		ble_radio_resume();
+	}
+	return err;
+}
+
 static int poll_inverter(struct hm_data *d)
 {
 	uint8_t payload[HM_MAX_PAYLOAD];
@@ -127,10 +144,14 @@ static int poll_inverter(struct hm_data *d)
 		}
 		xfer.tx_channel_idx = tx_idx;
 
-		err = hm_radio_exchange(&xfer);
-		if (err) {
-			printk("radio slot failed (%d)\n", err);
-		} else {
+		err = exchange_once();
+		if (err == -EAGAIN) {
+			printk("radio: crystal oscillator did not start\n");
+		} else if (err) {
+			printk("radio slot failed (%d), exchange %s\n", err,
+			       xfer.ran ? "ran" : "did not run");
+		}
+		if (xfer.ran) {
 			print_exchange(&xfer);
 		}
 		if (hm_frames_complete(&frames)) {
