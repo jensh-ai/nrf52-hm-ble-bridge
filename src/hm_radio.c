@@ -16,6 +16,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/clock_control/nrf_clock_control.h>
+#include <zephyr/random/random.h>
 #include <soc.h>
 #include <string.h>
 
@@ -265,6 +266,14 @@ static struct onoff_manager *hfclk_mgr;
 void hm_radio_init(void)
 {
 	hfclk_mgr = z_nrf_clock_control_get_onoff(CLOCK_CONTROL_NRF_SUBSYS_HF);
+
+	/*
+	 * An ESB receiver drops a packet whose PID and CRC equal those of the
+	 * previous one. Starting at a random PID after every boot keeps the
+	 * first request of a new boot from matching the last one of the
+	 * previous boot.
+	 */
+	tx_pid = (uint8_t)(sys_rand32_get() & 0x03);
 }
 
 static int hfclk_request(struct onoff_client *cli)

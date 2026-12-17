@@ -9,6 +9,7 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
+#include <zephyr/random/random.h>
 #include <soc.h>
 
 #include "hm_proto.h"
@@ -24,6 +25,7 @@
 #define FAILS_OFFLINE		5
 #define SLOTS_PER_POLL		4
 #define CHANNEL_CNT		5
+#define POLL_JITTER_MS		1000	/* random 0..1 s added to each wait */
 
 /* ---- console output ------------------------------------------------------- */
 
@@ -219,7 +221,12 @@ int main(void)
 		}
 
 		/* wait for the next poll, or until a new serial number arrives */
+		/*
+		 * The jitter keeps the polls from locking into the same phase
+		 * as another DTU (e.g. AhoyDTU) polling the same inverter.
+		 */
 		wait = fails >= FAILS_OFFLINE ? POLL_OFFLINE_MS : POLL_INTERVAL_MS;
+		wait += sys_rand32_get() % POLL_JITTER_MS;
 		if (k_sem_take(&hmcfg_changed, K_MSEC(wait)) == 0) {
 			have_data = false;
 			fails = 0;
