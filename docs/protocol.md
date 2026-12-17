@@ -247,6 +247,8 @@ Device name `Hoymiles BLE`, advertising the service UUID.
 |---|---|
 | Service | `cdc20001-500c-4445-9023-0b9e91358410` |
 | Data characteristic (read, notify) | `cdc20002-500c-4445-9023-0b9e91358410` |
+| Config characteristic (read, write) | `cdc20003-500c-4445-9023-0b9e91358410` |
+| Control point (write) | `cdc20004-500c-4445-9023-0b9e91358410` |
 
 After each poll the device notifies the 4-byte sequence number (little
 endian). The client then reads the characteristic, which returns the record
@@ -258,7 +260,7 @@ Record, version 1, little endian:
 |---|---|---|
 | 0 | 1 | version (1) |
 | 1 | 1 | number of DC inputs n (0 = no data yet) |
-| 2 | 1 | state: 0 no data, 1 ok, 2 stale (last poll failed, values older) |
+| 2 | 1 | state: 0 no data, 1 ok, 2 stale (last poll failed, values older), 3 no serial number configured |
 | 3 | 1 | RSSI of the last frame, dBm, signed |
 | 4 | 4 | sequence number, counts every poll |
 | 8 | 4 | device uptime at measurement, s |
@@ -278,3 +280,47 @@ Record, version 1, little endian:
 | +8 | 4 | DC energy total, Wh |
 
 Without data the record ends after byte 15.
+
+### Configuration
+
+Read: 32 bytes
+
+| Offset | Bytes | Content |
+|---|---|---|
+| 0 | 1 | version (1) |
+| 1 | 1 | flags: bit 0 serial number set, bit 1 writes accepted |
+| 2 | 2 | seconds left in which writes are accepted, little endian |
+| 4 | 12 | inverter serial number, ASCII digits (zeros if not set) |
+| 16 | 16 | firmware version (`git describe`), ASCII, zero padded |
+
+Write: the serial number as 12 ASCII digits. Accepted are serial numbers of
+HM inverters (prefix `1121`, `1141`, `1161`); other values are refused with
+ATT error 0x13 (value not allowed). The firmware stores the number in flash
+(Zephyr settings on the storage partition, which a firmware update does not
+touch) and uses it from the next poll on.
+
+### Control point
+
+Write one byte: `0x01` reboots into the UF2 bootloader (the `NICENANO`
+drive appears).
+
+### Write window
+
+There is no pairing (the build has no crypto library for it). Instead,
+writes to the configuration and the control point are only accepted during
+the first 5 minutes after power-up or reset; later they fail with ATT error
+0x03 (write not permitted). Pressing reset is the proof of physical access.
+
+## 9. USB console
+
+The USB CDC ACM port prints every request and received packet as hex and the
+decoded values. Commands:
+
+| Command | Effect |
+|---|---|
+| `serial` | show the inverter serial number |
+| `serial 114100000000` | set and store the serial number (no time limit) |
+| `bootloader` | reboot into the UF2 bootloader |
+| `help` | list the commands |
+
+Opening the port at 1200 baud also reboots into the UF2 bootloader.

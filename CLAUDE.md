@@ -12,7 +12,15 @@ inverter. Protocol and BLE record: `docs/protocol.md`; keep it in sync with
   also built by the host test)
 - `src/hm_radio.[ch]` raw RADIO access inside link layer time slots
   (`nrf_flash_sync_exe()`, runs in interrupt context: no printing, no blocking)
-- `src/ble.[ch]` GATT service, `src/main.c` polling loop and console output
+- `src/ble.[ch]` GATT service (data, config, control point),
+  `src/main.c` polling loop and console output
+- `src/hmcfg.[ch]` serial number in flash (settings/NVS); BLE and console
+  only make a change pending, the polling thread saves it between radio
+  slots (flash writes and radio slots share the link layer mechanism)
+- `src/console.[ch]` USB console commands, `src/bootloader.[ch]` reboot into
+  the UF2 bootloader (1200 baud touch, BLE, console)
+- `.github/workflows/pages.yml` CI: host test, firmware build, GitHub Pages
+  with web app and `firmware/hoymiles-ble.uf2`
 - `web/index.html` Web Bluetooth app, single file, no dependencies
 - `tests/test_proto.c` host test with the invented example from the docs
 - `boards/nicekeyboards/nice_nano` board definition,
@@ -27,14 +35,15 @@ inverter. Protocol and BLE record: `docs/protocol.md`; keep it in sync with
 ## Build
 
 ```sh
-INVERTER_SERIAL=<serial> scripts/build.sh          # build
-INVERTER_SERIAL=<serial> scripts/build.sh flash    # 1200 baud touch + UF2 copy
-scripts/build.sh test                              # host test
+scripts/build.sh          # build
+scripts/build.sh flash    # 1200 baud touch + UF2 copy
+scripts/build.sh test     # host test
 ```
 
-The inverter serial number comes only from the environment. Never commit it
-or data from a real installation, not in code, docs, examples, tests or
-commit messages; examples use invented values.
+The inverter serial number is configured at run time (web app or console)
+and stored in flash. Never commit a real serial number or data from a real
+installation, not in code, docs, examples, tests or commit messages;
+examples use invented values.
 
 Builds must stay free of warnings.
 

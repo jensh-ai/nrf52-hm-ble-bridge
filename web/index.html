@@ -62,6 +62,24 @@
 	h2 { font-size: 0.95rem; margin: 0 0 10px; color: var(--muted); font-weight: 600; }
 	.hint { color: var(--muted); font-size: 0.85rem; }
 	[hidden] { display: none !important; }
+	button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+	.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+	input {
+		font: inherit;
+		padding: 9px 12px;
+		border: 1px solid var(--line);
+		border-radius: 10px;
+		background: var(--bg);
+		color: var(--fg);
+		width: 13ch;
+		font-variant-numeric: tabular-nums;
+		letter-spacing: 0.04em;
+	}
+	ol { margin: 8px 0 0; padding-left: 1.3em; }
+	ol li { margin: 6px 0; }
+	.msg { font-size: 0.9rem; margin-top: 8px; min-height: 1.3em; }
+	.msg.err { color: var(--warn); }
+	.msg.ok { color: var(--ok); }
 </style>
 </head>
 <body>
@@ -106,6 +124,51 @@
 		<div id="dcs" class="dcs"></div>
 	</section>
 
+	<section id="setup" class="card" hidden>
+		<h2>Wechselrichter</h2>
+		<div class="grid">
+			<div><span>Seriennummer</span><b id="cfg-serial">–</b></div>
+			<div><span>Firmware</span><b id="cfg-fw">–</b></div>
+		</div>
+		<div class="row">
+			<input id="serial-input" inputmode="numeric" maxlength="12"
+				placeholder="1141…" aria-label="Seriennummer">
+			<button id="serial-save">Speichern</button>
+		</div>
+		<div id="serial-msg" class="msg"></div>
+		<p class="hint">
+			Die 12-stellige Seriennummer steht auf dem Typenschild des
+			Wechselrichters (HM-300 … HM-1500). Ändern geht nur in den ersten
+			5 Minuten nach dem Einschalten; danach einmal Reset am nice!nano
+			drücken.
+		</p>
+	</section>
+
+	<section id="firmware" class="card">
+		<h2>Firmware aktualisieren</h2>
+		<p class="hint" id="fw-available">Firmware auf dieser Seite: wird geladen …</p>
+		<ol>
+			<li>
+				Bootloader starten:
+				<div class="row">
+					<button id="boot-ble" class="secondary" disabled>Über Bluetooth</button>
+					<button id="boot-usb" class="secondary" hidden>Über USB</button>
+				</div>
+				<span class="hint">oder zweimal schnell Reset drücken. Es erscheint
+				ein Laufwerk <b>NICENANO</b>.</span>
+			</li>
+			<li>
+				Firmware schreiben:
+				<div class="row">
+					<button id="fw-write" class="secondary" hidden>Auf NICENANO schreiben</button>
+					<a id="fw-download" href="firmware/hoymiles-ble.uf2" download>hoymiles-ble.uf2 herunterladen</a>
+				</div>
+				<span class="hint" id="fw-write-hint">Die Datei auf das Laufwerk NICENANO kopieren.</span>
+			</li>
+		</ol>
+		<div id="fw-msg" class="msg"></div>
+	</section>
+
 	<p class="hint">
 		Werte vom Wechselrichter, gelesen von einem nice!nano (nRF52840) über
 		Bluetooth LE. Der Verlauf gilt nur für diese Sitzung.
@@ -117,10 +180,17 @@
 
 const SVC_UUID = "cdc20001-500c-4445-9023-0b9e91358410";
 const DATA_UUID = "cdc20002-500c-4445-9023-0b9e91358410";
+const CFG_UUID = "cdc20003-500c-4445-9023-0b9e91358410";
+const CTRL_UUID = "cdc20004-500c-4445-9023-0b9e91358410";
+
+const CTRL_BOOTLOADER = 0x01;
+const ZEPHYR_USB_VID = 0x2fe3;
+const FW_URL = "firmware/hoymiles-ble.uf2";
 
 const STATE_NO_DATA = 0;
 const STATE_OK = 1;
 const STATE_STALE = 2;
+const STATE_NO_SERIAL = 3;
 
 const HISTORY_MAX = 720;
 
@@ -128,6 +198,9 @@ const $ = (id) => document.getElementById(id);
 
 let device = null;
 let dataChar = null;
+let cfgChar = null;
+let ctrlChar = null;
+let config = null;
 let reading = false;
 let readAgain = false;
 let lastSeq = -1;
@@ -192,6 +265,11 @@ function setStatus(text, cls) {
 function showRecord(r) {
 	const ageText = r.age < 2 ? "gerade eben" : "vor " + r.age + " s";
 
+	if (r.state === STATE_NO_SERIAL) {
+		setStatus("Verbunden – bitte die Seriennummer des Wechselrichters eintragen", "stale");
+		$("data").hidden = true;
+		return;
+	}
 	if (r.state === STATE_NO_DATA || r.nDc === 0) {
 		setStatus("Verbunden – noch keine Antwort vom Wechselrichter (z. B. nachts aus)", "stale");
 		return;
@@ -312,10 +390,174 @@ async function setup() {
 	const server = await device.gatt.connect();
 	const svc = await server.getPrimaryService(SVC_UUID);
 	dataChar = await svc.getCharacteristic(DATA_UUID);
+	cfgChar = await svc.getCharacteristic(CFG_UUID);
+	ctrlChar = await svc.getCharacteristic(CTRL_UUID);
 	dataChar.addEventListener("characteristicvaluechanged", readData);
 	await dataChar.startNotifications();
 	$("connect").textContent = "Trennen";
+	await readConfig();
 	await readData();
+}
+
+/* ---- configuration ------------------------------------------------------------ */
+
+function parseConfig(view) {
+	const text = (off, len) => new TextDecoder()
+		.decode(new Uint8Array(view.buffer, view.byteOffset + off, len))
+		.replace(/\0+$/, "");
+	const flags = view.getUint8(1);
+
+	return {
+		version: view.getUint8(0),
+		hasSerial: (flags & 1) !== 0,
+		writable: (flags & 2) !== 0,
+		window: view.getUint16(2, true),
+		serial: text(4, 12),
+		firmware: text(16, 16),
+	};
+}
+
+function showConfig() {
+	$("setup").hidden = !config;
+	$("boot-ble").disabled = !config || !config.writable;
+	if (!config) {
+		return;
+	}
+	$("cfg-serial").textContent = config.hasSerial ? config.serial : "nicht gesetzt";
+	$("cfg-fw").textContent = config.firmware || "–";
+	$("serial-save").disabled = !config.writable;
+	if (!config.writable) {
+		$("serial-msg").className = "msg";
+		$("serial-msg").textContent =
+			"Ändern gesperrt: Reset am nice!nano drücken, dann neu verbinden.";
+	} else if ($("serial-msg").className === "msg") {
+		$("serial-msg").className = "msg";
+		$("serial-msg").textContent =
+			"Änderungen möglich, noch " + Math.ceil(config.window / 60) + " min.";
+	}
+}
+
+async function readConfig() {
+	try {
+		config = parseConfig(await cfgChar.readValue());
+	} catch (e) {
+		console.warn(e);
+		config = null;
+	}
+	showConfig();
+}
+
+function serialError(serial) {
+	if (!/^\d{12}$/.test(serial)) {
+		return "Die Seriennummer hat 12 Ziffern.";
+	}
+	if (!/^11[246]1/.test(serial)) {
+		return "Das ist kein HM-Wechselrichter (Seriennummer beginnt mit 1121, 1141 oder 1161).";
+	}
+	return null;
+}
+
+async function saveSerial() {
+	const serial = $("serial-input").value.replace(/\s/g, "");
+	const msg = $("serial-msg");
+	const err = serialError(serial);
+
+	if (err) {
+		msg.className = "msg err";
+		msg.textContent = err;
+		return;
+	}
+	try {
+		await cfgChar.writeValueWithResponse(new TextEncoder().encode(serial));
+		msg.className = "msg ok";
+		msg.textContent = "Gespeichert. Die nächste Abfrage geht an " + serial + ".";
+		$("serial-input").value = "";
+	} catch (e) {
+		msg.className = "msg err";
+		msg.textContent = "Nicht gespeichert: Reset am nice!nano drücken und innerhalb " +
+			"von 5 Minuten erneut versuchen.";
+	}
+	await readConfig();
+}
+
+/* ---- firmware update ------------------------------------------------------------ */
+
+function fwMessage(text, cls) {
+	$("fw-msg").className = "msg " + (cls || "");
+	$("fw-msg").textContent = text;
+}
+
+async function bootloaderBle() {
+	try {
+		await ctrlChar.writeValueWithResponse(new Uint8Array([CTRL_BOOTLOADER]));
+		fwMessage("Der nice!nano startet den Bootloader, das Laufwerk NICENANO erscheint gleich.", "ok");
+	} catch (e) {
+		fwMessage("Abgelehnt: Reset drücken und innerhalb von 5 Minuten erneut versuchen.", "err");
+	}
+}
+
+/* 1200 baud touch over Web Serial (Chrome/Edge on desktop) */
+async function bootloaderUsb() {
+	try {
+		const port = await navigator.serial.requestPort({
+			filters: [{ usbVendorId: ZEPHYR_USB_VID }],
+		});
+		await port.open({ baudRate: 1200 });
+		await port.close();
+		fwMessage("Der nice!nano startet den Bootloader, das Laufwerk NICENANO erscheint gleich.", "ok");
+	} catch (e) {
+		if (e.name !== "NotFoundError") {
+			fwMessage("USB: " + e.message, "err");
+		}
+	}
+}
+
+/* Copy the UF2 file onto the NICENANO drive (File System Access API) */
+async function writeFirmware() {
+	let data;
+	let dir;
+
+	try {
+		const resp = await fetch(FW_URL, { cache: "no-store" });
+		if (!resp.ok) {
+			throw new Error("HTTP " + resp.status);
+		}
+		data = await resp.arrayBuffer();
+	} catch (e) {
+		fwMessage("Firmware nicht geladen: " + e.message, "err");
+		return;
+	}
+	try {
+		dir = await window.showDirectoryPicker({ id: "nicenano", mode: "readwrite" });
+	} catch (e) {
+		return;	/* cancelled */
+	}
+	fwMessage("Schreibe " + Math.round(data.byteLength / 1024) + " KB …");
+	try {
+		const file = await dir.getFileHandle("hoymiles-ble.uf2", { create: true });
+		const out = await file.createWritable();
+		await out.write(data);
+		await out.close();
+		fwMessage("Fertig. Der nice!nano startet mit der neuen Firmware neu.", "ok");
+	} catch (e) {
+		/* The bootloader reboots as soon as the image is complete, so the
+		 * final steps of the write may fail although flashing worked. */
+		fwMessage("Geschrieben, der Browser meldet aber: " + e.message +
+			". Meist hat es trotzdem geklappt: Ist das Laufwerk NICENANO " +
+			"verschwunden, läuft die neue Firmware.", "err");
+	}
+}
+
+async function loadFirmwareInfo() {
+	try {
+		const resp = await fetch("firmware/version.json", { cache: "no-store" });
+		const info = await resp.json();
+		$("fw-available").textContent = "Firmware auf dieser Seite: " + info.version +
+			" vom " + new Date(info.date).toLocaleString("de-DE");
+	} catch (e) {
+		$("fw-available").textContent = "Keine Firmware auf dieser Seite gefunden.";
+		$("fw-download").hidden = true;
+	}
 }
 
 async function reconnect() {
@@ -354,6 +596,18 @@ async function toggle() {
 	}
 }
 
+$("serial-save").addEventListener("click", saveSerial);
+$("boot-ble").addEventListener("click", bootloaderBle);
+$("boot-usb").addEventListener("click", bootloaderUsb);
+$("fw-write").addEventListener("click", writeFirmware);
+$("boot-usb").hidden = !("serial" in navigator);
+if ("showDirectoryPicker" in window) {
+	$("fw-write").hidden = false;
+	$("fw-write-hint").textContent = "Im Dialog das Laufwerk NICENANO auswählen, " +
+		"oder die Datei herunterladen und selbst kopieren.";
+}
+loadFirmwareInfo();
+
 if (!navigator.bluetooth) {
 	$("unsupported").hidden = false;
 	$("connect").disabled = true;
@@ -367,6 +621,7 @@ window.addEventListener("resize", drawChart);
 setInterval(() => {
 	if (dataChar && device && device.gatt.connected && !reading) {
 		readData();
+		readConfig();
 	}
 }, 10000);
 </script>

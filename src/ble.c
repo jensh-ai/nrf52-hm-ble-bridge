@@ -16,6 +16,8 @@
 #include <string.h>
 
 #include "ble.h"
+#include "hmcfg.h"
+#include "bootloader.h"
 
 #define RECORD_VERSION		1
 #define RECORD_HDR_LEN		16
@@ -29,9 +31,21 @@
 
 #define SVC_UUID_VAL	BT_UUID_128_ENCODE(0xcdc20001, 0x500c, 0x4445, 0x9023, 0x0b9e91358410)
 #define DATA_UUID_VAL	BT_UUID_128_ENCODE(0xcdc20002, 0x500c, 0x4445, 0x9023, 0x0b9e91358410)
+#define CFG_UUID_VAL	BT_UUID_128_ENCODE(0xcdc20003, 0x500c, 0x4445, 0x9023, 0x0b9e91358410)
+#define CTRL_UUID_VAL	BT_UUID_128_ENCODE(0xcdc20004, 0x500c, 0x4445, 0x9023, 0x0b9e91358410)
+
+#define CFG_RECORD_VERSION	1
+#define CFG_RECORD_LEN		32
+#define CFG_FLAG_SERIAL		BIT(0)
+#define CFG_FLAG_WRITABLE	BIT(1)
+#define FW_VERSION_LEN		16
+
+#define CTRL_BOOTLOADER		0x01	/* reboot into the UF2 bootloader */
 
 static struct bt_uuid_128 svc_uuid = BT_UUID_INIT_128(SVC_UUID_VAL);
 static struct bt_uuid_128 data_uuid = BT_UUID_INIT_128(DATA_UUID_VAL);
+static struct bt_uuid_128 cfg_uuid = BT_UUID_INIT_128(CFG_UUID_VAL);
+static struct bt_uuid_128 ctrl_uuid = BT_UUID_INIT_128(CTRL_UUID_VAL);
 
 static K_MUTEX_DEFINE(record_lock);
 static uint8_t record[RECORD_MAX_LEN];
@@ -55,6 +69,75 @@ static ssize_t read_data(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 	return bt_gatt_attr_read(conn, attr, buf, len, offset, copy, n);
 }
 
+/*
+ * Configuration record: version, flags, seconds left for writes (LE),
+ * serial number (12 ASCII digits or zeros), firmware version (ASCII).
+ */
+static ssize_t read_cfg(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			void *buf, uint16_t len, uint16_t offset)
+{
+	uint8_t rec[CFG_RECORD_LEN] = { 0 };
+	char serial[HMCFG_SERIAL_LEN + 1];
+	uint32_t window = hmcfg_write_window();
+
+	rec[0] = CFG_RECORD_VERSION;
+	if (hmcfg_serial(serial)) {
+		rec[1] |= CFG_FLAG_SERIAL;
+		memcpy(&rec[4], serial, HMCFG_SERIAL_LEN);
+	}
+	if (window) {
+		rec[1] |= CFG_FLAG_WRITABLE;
+	}
+	sys_put_le16((uint16_t)window, &rec[2]);
+	memcpy(&rec[16], FW_VERSION, MIN(sizeof(FW_VERSION) - 1, FW_VERSION_LEN));
+
+	return bt_gatt_attr_read(conn, attr, buf, len, offset, rec, sizeof(rec));
+}
+
+/* Write: the serial number as 12 ASCII digits */
+static ssize_t write_cfg(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			 const void *buf, uint16_t len, uint16_t offset, uint8_t flags)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(attr);
+	ARG_UNUSED(flags);
+
+	if (offset != 0) {
+		return BT_GATT_ERR(BT_ATT_ERR_INVALID_OFFSET);
+	}
+	if (!hmcfg_write_window()) {
+		return BT_GATT_ERR(BT_ATT_ERR_WRITE_NOT_PERMITTED);
+	}
+	if (hmcfg_set_serial(buf, len) != 0) {
+		return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
+	}
+	return len;
+}
+
+/* Control point: one opcode byte */
+static ssize_t write_ctrl(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			  const void *buf, uint16_t len, uint16_t offset, uint8_t flags)
+{
+	const uint8_t *op = buf;
+
+	ARG_UNUSED(conn);
+	ARG_UNUSED(attr);
+	ARG_UNUSED(flags);
+
+	if (offset != 0 || len != 1) {
+		return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
+	}
+	if (!hmcfg_write_window()) {
+		return BT_GATT_ERR(BT_ATT_ERR_WRITE_NOT_PERMITTED);
+	}
+	if (op[0] != CTRL_BOOTLOADER) {
+		return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
+	}
+	printk("BLE: rebooting into the UF2 bootloader\n");
+	bootloader_enter();
+	return len;
+}
+
 static void ccc_changed(const struct bt_gatt_attr *attr, uint16_t value)
 {
 	ARG_UNUSED(attr);
@@ -67,6 +150,12 @@ BT_GATT_SERVICE_DEFINE(hm_svc,
 			       BT_GATT_CHRC_READ | BT_GATT_CHRC_NOTIFY,
 			       BT_GATT_PERM_READ, read_data, NULL, NULL),
 	BT_GATT_CCC(ccc_changed, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE),
+	BT_GATT_CHARACTERISTIC(&cfg_uuid.uuid,
+			       BT_GATT_CHRC_READ | BT_GATT_CHRC_WRITE,
+			       BT_GATT_PERM_READ | BT_GATT_PERM_WRITE,
+			       read_cfg, write_cfg, NULL),
+	BT_GATT_CHARACTERISTIC(&ctrl_uuid.uuid, BT_GATT_CHRC_WRITE,
+			       BT_GATT_PERM_WRITE, NULL, write_ctrl, NULL),
 );
 
 static const struct bt_data ad[] = {

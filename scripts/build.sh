@@ -1,9 +1,8 @@
 #!/bin/bash
 # Build and flash the firmware in a podman container.
 #
-#   INVERTER_SERIAL=<serial> scripts/build.sh [build]   build the firmware (default)
-#   INVERTER_SERIAL=<serial> scripts/build.sh flash [port]
-#                                    build and flash the nice!nano: 1200 baud
+#   scripts/build.sh [build]         build the firmware (default)
+#   scripts/build.sh flash [port]    build and flash the nice!nano: 1200 baud
 #                                    touch on its USB port (default /dev/ttyACM0)
 #                                    starts the UF2 bootloader, west flash -r uf2
 #                                    copies the image
@@ -12,8 +11,8 @@
 #   scripts/build.sh image           (re)build the container image
 #   scripts/build.sh clean           remove the build directory
 #
-# INVERTER_SERIAL is the 12-digit serial number from the inverter's label.
-# It is only passed to the build, never stored in the repository.
+# The inverter serial number is not part of the firmware: it is set in the
+# web app or on the USB console and stored in the chip's flash.
 #
 # The image is built on first use; podman's layer cache reuses identical
 # layers from other local builds of the same Containerfile. The
@@ -61,18 +60,10 @@ build()
 {
 	local log=$ROOT/build.log
 
-	if [ -z "${INVERTER_SERIAL:-}" ]; then
-		echo "== INVERTER_SERIAL not set, e.g.: INVERTER_SERIAL=114100000000 $0" >&2
-		return 1
-	fi
-
 	ensure_image
 	echo "== building firmware"
-	# The serial is given to CMake explicitly, so a changed value
-	# reconfigures the existing build directory.
 	podman run --rm "${run_args[@]}" -v "$ROOT:/work:Z" -w /work "$NRF_IMAGE" \
-		west build -p auto -b nice_nano -d build . -- \
-		"-DINVERTER_SERIAL=$INVERTER_SERIAL" 2>&1 | tee "$log"
+		west build -p auto -b nice_nano -d build . 2>&1 | tee "$log"
 	check_warnings "$log"
 	echo "== firmware: build/zephyr/zephyr.uf2"
 }
@@ -148,7 +139,7 @@ clean)
 	rm -rf "$ROOT/build" "$ROOT/build.log"
 	;;
 *)
-	sed -n '2,25p' "$0" >&2
+	sed -n '2,24p' "$0" >&2
 	exit 1
 	;;
 esac

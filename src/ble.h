@@ -13,6 +13,7 @@ enum ble_state {
 	BLE_STATE_NO_DATA = 0,	/* no response since boot */
 	BLE_STATE_OK = 1,	/* last poll answered */
 	BLE_STATE_STALE = 2,	/* last poll failed, values are older */
+	BLE_STATE_NO_SERIAL = 3,	/* no inverter serial number configured */
 };
 
 int ble_init(void);

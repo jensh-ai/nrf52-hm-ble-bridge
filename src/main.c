@@ -9,62 +9,20 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
-#include <zephyr/sys/reboot.h>
-#include <zephyr/drivers/uart/cdc_acm.h>
 #include <soc.h>
-#include <stdlib.h>
 
 #include "hm_proto.h"
 #include "hm_radio.h"
+#include "hmcfg.h"
 #include "ble.h"
-
-/*
- * Inverter serial number as printed on the label (12 digits). Passed in by
- * CMake from the environment variable INVERTER_SERIAL at build time.
- */
-#ifndef INVERTER_SERIAL
-#error "INVERTER_SERIAL not set: export INVERTER_SERIAL=<12-digit serial>"
-#endif
+#include "bootloader.h"
+#include "console.h"
 
 #define POLL_INTERVAL_MS	5000
 #define POLL_OFFLINE_MS		30000	/* after FAILS_OFFLINE failed polls */
 #define FAILS_OFFLINE		5
 #define SLOTS_PER_POLL		4
 #define CHANNEL_CNT		5
-
-/* ---- 1200 baud touch: reboot into the UF2 bootloader ---------------------- */
-
-#define TOUCH_BAUD	1200
-#define UF2_MAGIC	0x57	/* Adafruit nRF52 bootloader: start in UF2 mode */
-/* Adafruit nRF52840 bootloader double-reset detection (as used by ESPHome) */
-#define DBL_RESET_MEM	((volatile uint32_t *)0x20007F7CUL)
-#define DBL_RESET_MAGIC	0x5A1AD5UL
-
-static const struct device *const cdc = DEVICE_DT_GET_ONE(zephyr_cdc_acm_uart);
-
-/*
- * Reboot into the Adafruit bootloader in UF2 mode. It checks GPREGRET after
- * a soft reset (0x57 UF2); the double-reset marker in RAM is a second way
- * in, also understood by older versions.
- */
-static void bootloader_work_fn(struct k_work *work)
-{
-	ARG_UNUSED(work);
-	*DBL_RESET_MEM = DBL_RESET_MAGIC;
-	NRF_POWER->GPREGRET = UF2_MAGIC;
-	sys_reboot(SYS_REBOOT_COLD);
-}
-
-static K_WORK_DELAYABLE_DEFINE(bootloader_work, bootloader_work_fn);
-
-static void dte_rate_cb(const struct device *dev, uint32_t rate)
-{
-	ARG_UNUSED(dev);
-	if (rate == TOUCH_BAUD) {
-		/* let the host finish its USB requests first */
-		k_work_schedule(&bootloader_work, K_MSEC(200));
-	}
-}
 
 /* ---- console output ------------------------------------------------------- */
 
@@ -183,24 +141,45 @@ static int poll_inverter(struct hm_data *d)
 	return hm_decode(payload, len, d);
 }
 
+/* Take over a new serial number; true if one is configured */
+static bool load_serial(void)
+{
+	char serial[HMCFG_SERIAL_LEN + 1];
+
+	if (hmcfg_apply_pending()) {
+		printk("serial number changed\n");
+	}
+	if (!hmcfg_serial(serial)) {
+		return false;
+	}
+	hm_serial_to_id(serial, xfer.inv);
+	return true;
+}
+
+static void init_dtu_id(void)
+{
+	/* Own DTU ID, derived from the chip so it differs from other DTUs */
+	xfer.dtu[0] = 0x83;
+	xfer.dtu[1] = (uint8_t)(NRF_FICR->DEVICEID[0] >> 16);
+	xfer.dtu[2] = (uint8_t)(NRF_FICR->DEVICEID[0] >> 8);
+	xfer.dtu[3] = (uint8_t)NRF_FICR->DEVICEID[0];
+}
+
 int main(void)
 {
+	char serial[HMCFG_SERIAL_LEN + 1];
 	struct hm_data data;
 	uint32_t poll = 0;
 	int fails = 0;
 	bool have_data = false;
 	int err;
 
-	cdc_acm_dte_rate_callback_set(cdc, dte_rate_cb);
-
-	hm_serial_to_id(INVERTER_SERIAL, xfer.inv);
-	/* Own DTU serial, derived from the chip so it differs from other DTUs */
-	hm_serial_to_id("0", xfer.dtu);
-	xfer.dtu[0] = 0x83;
-	xfer.dtu[1] = (uint8_t)(NRF_FICR->DEVICEID[0] >> 16);
-	xfer.dtu[2] = (uint8_t)(NRF_FICR->DEVICEID[0] >> 8);
-	xfer.dtu[3] = (uint8_t)NRF_FICR->DEVICEID[0];
-
+	bootloader_init();
+	err = hmcfg_init();
+	if (err) {
+		printk("settings init failed (%d)\n", err);
+	}
+	init_dtu_id();
 	hm_radio_init();
 	err = ble_init();
 	if (err) {
@@ -208,9 +187,20 @@ int main(void)
 	}
 
 	k_msleep(3000);	/* time to open the USB terminal */
-	printk("\nHoymiles BLE bridge, inverter %s\n", INVERTER_SERIAL);
+	printk("\nHoymiles BLE bridge %s, inverter %s\n", FW_VERSION,
+	       hmcfg_serial(serial) ? serial : "not configured");
+	printk("commands: serial [<12 digits>], bootloader, help\n");
+	console_init();
 
 	while (1) {
+		int64_t wait;
+
+		if (!load_serial()) {
+			ble_update(BLE_STATE_NO_SERIAL, NULL, 0);
+			k_sem_take(&hmcfg_changed, K_FOREVER);
+			continue;
+		}
+
 		poll++;
 		err = poll_inverter(&data);
 		if (err == 0) {
@@ -225,7 +215,13 @@ int main(void)
 				   NULL, 0);
 			fails++;
 		}
-		k_msleep(fails >= FAILS_OFFLINE ? POLL_OFFLINE_MS : POLL_INTERVAL_MS);
+
+		/* wait for the next poll, or until a new serial number arrives */
+		wait = fails >= FAILS_OFFLINE ? POLL_OFFLINE_MS : POLL_INTERVAL_MS;
+		if (k_sem_take(&hmcfg_changed, K_MSEC(wait)) == 0) {
+			have_data = false;
+			fails = 0;
+		}
 	}
 	return 0;
 }

@@ -1,0 +1,85 @@
+# Build the firmware, run the host test and publish the web app together
+# with the firmware image on GitHub Pages.
+
+name: Build and publish
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: localhost/zephyr-nrf52:v4.0.0
+  IMAGE_TAR: /home/runner/zephyr-nrf52-image.tar
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # git describe for the firmware version
+
+      - name: Restore build image
+        id: image
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.IMAGE_TAR }}
+          key: zephyr-nrf52-${{ hashFiles('containers/zephyr/Containerfile') }}
+
+      - name: Load build image
+        if: steps.image.outputs.cache-hit == 'true'
+        run: podman load -i "$IMAGE_TAR"
+
+      - name: Host test
+        run: scripts/build.sh test
+
+      - name: Build firmware
+        run: scripts/build.sh
+
+      - name: Save build image
+        if: steps.image.outputs.cache-hit != 'true'
+        run: podman save -o "$IMAGE_TAR" "$IMAGE"
+
+      - name: Assemble site
+        run: |
+          mkdir -p site/firmware
+          cp web/index.html site/
+          cp build/zephyr/zephyr.uf2 site/firmware/hoymiles-ble.uf2
+          printf '{"version":"%s","date":"%s"}\n' \
+            "$(git describe --always --dirty)" \
+            "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > site/firmware/version.json
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: site/firmware/
+
+      - name: Upload site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

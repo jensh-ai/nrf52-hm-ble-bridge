@@ -18,6 +18,8 @@ HM-1200/1500 (4 inputs). Tested with a 2-input model. Not supported: HMS/HMT
 
 ## Firmware
 
+- the inverter serial number is set in the web app or on the USB console
+  and stored in flash
 - polls the inverter every 5 s (every 30 s after 5 failed polls, e.g. at night)
 - acknowledges every frame and requests missing frames again
 - shares the radio with Bluetooth LE: each exchange runs in a 60 ms time
@@ -36,15 +38,39 @@ RX ch40 -59dBm len23 frame 3 | 95 12 34 56 78 12 34 56 78 83 00 00 00 80 03 E8 F
    DC2 30.5V 4.98A 151.9W  today 812Wh  total 120.001kWh
 ```
 
+## Web app and firmware on GitHub Pages
+
+A GitHub Action (`.github/workflows/pages.yml`) builds the firmware, runs the
+host test and publishes `web/index.html` together with the firmware image
+(`firmware/hoymiles-ble.uf2`, `firmware/version.json`) on GitHub Pages. The
+page needs Chrome or Edge (Web Bluetooth; not Firefox, not Safari/iOS).
+
+With the page alone you can:
+
+- connect to the bridge and see the values
+- set the inverter serial number (stored in the chip's flash)
+- update the firmware: start the bootloader over Bluetooth or USB
+  (Web Serial, 1200 baud touch), then write the image onto the `NICENANO`
+  drive (File System Access API, desktop Chrome/Edge) or download it and
+  copy it yourself
+
+## Setup
+
+1. Flash the firmware (see below) and connect with the web app.
+2. Enter the 12-digit serial number from the inverter's label and save.
+   Changes over Bluetooth are only accepted during the first 5 minutes after
+   power-up; press reset on the nice!nano if the time is over. On the USB
+   console, `serial 114100000000` works at any time.
+
+The serial number is not part of the firmware, so one image fits every
+inverter, and it survives firmware updates.
+
 ## Build
 
-The serial number of the inverter (12 digits on its label) is passed at
-build time and never stored in the repository:
-
 ```sh
-INVERTER_SERIAL=114100000000 scripts/build.sh          # build/zephyr/zephyr.uf2
-INVERTER_SERIAL=114100000000 scripts/build.sh flash    # build and flash
-scripts/build.sh test                                  # host test of the protocol code
+scripts/build.sh            # build/zephyr/zephyr.uf2
+scripts/build.sh flash      # build and flash
+scripts/build.sh test       # host test of the protocol code
 ```
 
 The script builds in podman (`containers/zephyr/Containerfile`, Zephyr
@@ -55,7 +81,7 @@ layer cache reuses identical layers from other local builds.
 Without the container, in a Zephyr v4.0 workspace (`ZEPHYR_BASE` set):
 
 ```sh
-INVERTER_SERIAL=114100000000 west build -b nice_nano .
+west build -b nice_nano .
 ```
 
 ## Flash
@@ -65,9 +91,9 @@ INVERTER_SERIAL=114100000000 west build -b nice_nano .
 to GPREGRET (plus the double-reset marker for older bootloader versions) and
 reboots into the Adafruit bootloader in UF2 mode. The script waits for the
 `NICENANO` drive (mounting it with `udisksctl` if no desktop does) and copies
-the image with `west flash -r uf2`. This works for any port tool:
-`stty -F /dev/ttyACM0 1200` alone starts the bootloader. Manually: double-tap reset
-and copy `zephyr.uf2` to the drive.
+the image with `west flash -r uf2`. `stty -F /dev/ttyACM0 1200` alone starts
+the bootloader too. Manually: double-tap reset and copy `zephyr.uf2` to the
+drive.
 
 ## Console
 
@@ -75,19 +101,13 @@ and copy `zephyr.uf2` to the drive.
 picocom /dev/ttyACM0
 ```
 
-On Android, e.g. the app "Serial USB Terminal".
+On Android, e.g. the app "Serial USB Terminal". Commands: `serial`,
+`serial <12 digits>`, `bootloader`, `help`.
 
-## Web app
+## Web app locally
 
-`web/index.html` is a single file without dependencies. Web Bluetooth needs
-Chrome or Edge (Android, Windows, macOS, Linux; not Firefox, not Safari/iOS)
-and a secure context: serve the page via https (e.g. GitHub Pages or an own
-server) or from localhost:
+Web Bluetooth needs a secure context (https or localhost):
 
 ```sh
 cd web && python3 -m http.server 8000    # then open http://localhost:8000
 ```
-
-"Verbinden" lists the devices advertising the service; the page shows AC
-power, today's and total energy, grid values, each module, and the power
-history of the session.
