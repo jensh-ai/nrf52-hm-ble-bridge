@@ -37,4 +37,10 @@ bool hmcfg_apply_pending(void);
 /* Seconds left in which BLE writes are accepted, 0 if closed */
 uint32_t hmcfg_write_window(void);
 
+/*
+ * Whether BLE may set the serial number: always as long as none is
+ * configured (first setup needs no reset), otherwise only in the write window.
+ */
+bool hmcfg_serial_writable(void);
+
 #endif /* HMCFG_H */

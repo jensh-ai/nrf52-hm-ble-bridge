@@ -296,7 +296,7 @@ Read: 32 bytes
 | Offset | Bytes | Content |
 |---|---|---|
 | 0 | 1 | version (1) |
-| 1 | 1 | flags: bit 0 serial number set, bit 1 writes accepted |
+| 1 | 1 | flags: bit 0 serial number set, bit 1 serial number may be written |
 | 2 | 2 | seconds left in which writes are accepted, little endian |
 | 4 | 12 | inverter serial number, ASCII digits (zeros if not set) |
 | 16 | 16 | firmware version (`git describe`), ASCII, zero padded |
@@ -315,9 +315,11 @@ drive appears).
 ### Write window
 
 There is no pairing (the build has no crypto library for it). Instead,
-writes to the configuration and the control point are only accepted during
-the first 5 minutes after power-up or reset; later they fail with ATT error
-0x03 (write not permitted). Pressing reset is the proof of physical access.
+changing a stored serial number and the control point are only accepted
+during the first 5 minutes after power-up or reset; later they fail with ATT
+error 0x03 (write not permitted). Pressing reset is the proof of physical
+access. As long as no serial number is stored, the first one can be written
+at any time, so the initial setup needs no reset.
 
 ## 9. USB console
 

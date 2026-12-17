@@ -125,6 +125,17 @@ bool hmcfg_apply_pending(void)
 	return true;
 }
 
+bool hmcfg_serial_writable(void)
+{
+	bool unset;
+
+	k_mutex_lock(&lock, K_FOREVER);
+	unset = serial[0] == '\0' && !have_pending;
+	k_mutex_unlock(&lock);
+
+	return unset || hmcfg_write_window() > 0;
+}
+
 uint32_t hmcfg_write_window(void)
 {
 	int64_t up = k_uptime_get() / 1000;

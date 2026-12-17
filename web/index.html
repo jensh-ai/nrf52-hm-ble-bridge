@@ -80,6 +80,12 @@
 	.msg { font-size: 0.9rem; margin-top: 8px; min-height: 1.3em; }
 	.msg.err { color: var(--warn); }
 	.msg.ok { color: var(--ok); }
+	details summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; }
+	details summary::-webkit-details-marker { display: none; }
+	details summary::before { content: "▸"; color: var(--muted); transition: transform 0.15s; }
+	details[open] summary::before { transform: rotate(90deg); }
+	details summary h2 { margin: 0; }
+	details[open] summary { margin-bottom: 10px; }
 </style>
 </head>
 <body>
@@ -138,14 +144,15 @@
 		<div id="serial-msg" class="msg"></div>
 		<p class="hint">
 			Die 12-stellige Seriennummer steht auf dem Typenschild des
-			Wechselrichters (HM-300 … HM-1500). Ändern geht nur in den ersten
-			5 Minuten nach dem Einschalten; danach einmal Reset am nice!nano
-			drücken.
+			Wechselrichters (HM-300 … HM-1500). Die erste Einrichtung geht
+			jederzeit. Eine gespeicherte Nummer lässt sich zum Schutz vor
+			Fremden nur in den ersten 5 Minuten nach dem Einschalten ändern,
+			danach einmal Reset am nice!nano drücken.
 		</p>
 	</section>
 
-	<section id="firmware" class="card">
-		<h2>Firmware aktualisieren</h2>
+	<details id="firmware" class="card">
+		<summary><h2>Firmware aktualisieren</h2></summary>
 		<p class="hint" id="fw-available">Firmware auf dieser Seite: wird geladen …</p>
 		<ol>
 			<li>
@@ -167,7 +174,7 @@
 			</li>
 		</ol>
 		<div id="fw-msg" class="msg"></div>
-	</section>
+	</details>
 
 	<p class="hint">
 		Werte vom Wechselrichter, gelesen von einem nice!nano (nRF52840) über
@@ -431,7 +438,7 @@ function parseConfig(view) {
 
 function showConfig() {
 	$("setup").hidden = !config;
-	$("boot-ble").disabled = !config || !config.writable;
+	$("boot-ble").disabled = !config || config.window === 0;
 	if (!config) {
 		return;
 	}
@@ -443,9 +450,9 @@ function showConfig() {
 		$("serial-msg").textContent =
 			"Ändern gesperrt: Reset am nice!nano drücken, dann neu verbinden.";
 	} else if ($("serial-msg").className === "msg") {
-		$("serial-msg").className = "msg";
-		$("serial-msg").textContent =
-			"Änderungen möglich, noch " + Math.ceil(config.window / 60) + " min.";
+		$("serial-msg").textContent = config.hasSerial
+			? "Änderungen möglich, noch " + Math.ceil(config.window / 60) + " min."
+			: "Erste Einrichtung: Seriennummer eintragen und speichern.";
 	}
 }
 

@@ -69,8 +69,10 @@ With the page alone you can:
 
 1. Flash the firmware (see below) and connect with the web app.
 2. Enter the 12-digit serial number from the inverter's label and save.
-   Changes over Bluetooth are only accepted during the first 5 minutes after
-   power-up; press reset on the nice!nano if the time is over. On the USB
+   The first setup works at any time and takes effect with the next poll,
+   no reset needed. Changing a stored number over Bluetooth is only accepted
+   during the first 5 minutes after power-up (protection against strangers
+   nearby); press reset on the nice!nano if the time is over. On the USB
    console, `serial 114100000000` works at any time.
 
 The serial number is not part of the firmware, so one image fits every

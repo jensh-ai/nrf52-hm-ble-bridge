@@ -85,7 +85,7 @@ static ssize_t read_cfg(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 		rec[1] |= CFG_FLAG_SERIAL;
 		memcpy(&rec[4], serial, HMCFG_SERIAL_LEN);
 	}
-	if (window) {
+	if (hmcfg_serial_writable()) {
 		rec[1] |= CFG_FLAG_WRITABLE;
 	}
 	sys_put_le16((uint16_t)window, &rec[2]);
@@ -105,7 +105,7 @@ static ssize_t write_cfg(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 	if (offset != 0) {
 		return BT_GATT_ERR(BT_ATT_ERR_INVALID_OFFSET);
 	}
-	if (!hmcfg_write_window()) {
+	if (!hmcfg_serial_writable()) {
 		return BT_GATT_ERR(BT_ATT_ERR_WRITE_NOT_PERMITTED);
 	}
 	if (hmcfg_set_serial(buf, len) != 0) {
