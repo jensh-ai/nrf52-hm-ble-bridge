@@ -36,12 +36,21 @@
 
 #define TOUCH_BAUD	1200
 #define UF2_MAGIC	0x57	/* Adafruit nRF52 bootloader: start in UF2 mode */
+/* Adafruit nRF52840 bootloader double-reset detection (as used by ESPHome) */
+#define DBL_RESET_MEM	((volatile uint32_t *)0x20007F7CUL)
+#define DBL_RESET_MAGIC	0x5A1AD5UL
 
 static const struct device *const cdc = DEVICE_DT_GET_ONE(zephyr_cdc_acm_uart);
 
+/*
+ * Reboot into the Adafruit bootloader in UF2 mode. It checks GPREGRET after
+ * a soft reset (0x57 UF2); the double-reset marker in RAM is a second way
+ * in, also understood by older versions.
+ */
 static void bootloader_work_fn(struct k_work *work)
 {
 	ARG_UNUSED(work);
+	*DBL_RESET_MEM = DBL_RESET_MAGIC;
 	NRF_POWER->GPREGRET = UF2_MAGIC;
 	sys_reboot(SYS_REBOOT_COLD);
 }

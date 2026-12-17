@@ -54,9 +54,13 @@ INVERTER_SERIAL=114100000000 west build -b nice_nano .
 
 ## Flash
 
-`scripts/build.sh flash [/dev/ttyACM0]` opens the USB port at 1200 baud; the
-firmware then reboots into the Adafruit bootloader in UF2 mode and the
-script copies the image to the `NICENANO` drive. Manually: double-tap reset
+`scripts/build.sh flash [/dev/ttyACM0]` opens the USB port at 1200 baud
+("1200 baud touch", as the Arduino IDE does); the firmware then writes 0x57
+to GPREGRET (plus the double-reset marker for older bootloader versions) and
+reboots into the Adafruit bootloader in UF2 mode. The script waits for the
+`NICENANO` drive (mounting it with `udisksctl` if no desktop does) and copies
+the image with `west flash -r uf2`. This works for any port tool:
+`stty -F /dev/ttyACM0 1200` alone starts the bootloader. Manually: double-tap reset
 and copy `zephyr.uf2` to the drive.
 
 ## Console
