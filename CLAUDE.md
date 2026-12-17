@@ -15,12 +15,13 @@ inverter. Protocol and BLE record: `docs/protocol.md`; keep it in sync with
 - `src/ble.[ch]` GATT service, `src/main.c` polling loop and console output
 - `web/index.html` Web Bluetooth app, single file, no dependencies
 - `tests/test_proto.c` host test with the invented example from the docs
-- `boards/nicekeyboards/nice_nano` board definition (same as in
-  esp32cam-audio-photo-logger), `boards/nice_nano.overlay` USB console
-- `containers/zephyr/Containerfile` identical to esp32cam-audio-photo-logger,
-  so both projects share the image `localhost/esp32cam-logger-zephyr:v4.0.0`;
-  change it only together with that repository. The image has only the
+- `boards/nicekeyboards/nice_nano` board definition,
+  `boards/nice_nano.overlay` USB console
+- `containers/zephyr/Containerfile` build image
+  `localhost/zephyr-nrf52:v4.0.0`; keep it unchanged so that identical
+  layers from other local builds are reused. The image has only the
   hal_nordic and cmsis modules (no tinycrypt, no mbedtls).
+- Docs and code must not refer to other (private) repositories.
 - `scripts/build.sh` container build, flash and test script
 
 ## Build

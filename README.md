@@ -47,10 +47,10 @@ INVERTER_SERIAL=114100000000 scripts/build.sh flash    # build and flash
 scripts/build.sh test                                  # host test of the protocol code
 ```
 
-The script builds in podman with the same image as
-esp32cam-audio-photo-logger (`containers/zephyr/Containerfile`, Zephyr
-v4.0.0, tag `localhost/esp32cam-logger-zephyr:v4.0.0`), so an existing image
-is reused; otherwise it is built on first use.
+The script builds in podman (`containers/zephyr/Containerfile`, Zephyr
+v4.0.0 with only the modules the nRF52840 needs, image tag
+`localhost/zephyr-nrf52:v4.0.0`). The image is built on first use; podman's
+layer cache reuses identical layers from other local builds.
 
 Without the container, in a Zephyr v4.0 workspace (`ZEPHYR_BASE` set):
 

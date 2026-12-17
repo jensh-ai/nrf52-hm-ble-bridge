@@ -15,8 +15,8 @@
 # INVERTER_SERIAL is the 12-digit serial number from the inverter's label.
 # It is only passed to the build, never stored in the repository.
 #
-# The image is the same as in esp32cam-audio-photo-logger (same Containerfile
-# and tag), so an existing image is reused. It is built on first use. The
+# The image is built on first use; podman's layer cache reuses identical
+# layers from other local builds of the same Containerfile. The
 # checkout is bind-mounted, the result ends up in build/zephyr/zephyr.uf2.
 # A build fails if the compiler reports any warning.
 #
@@ -28,7 +28,7 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 ZEPHYR_VERSION=v4.0.0
-NRF_IMAGE=localhost/esp32cam-logger-zephyr:$ZEPHYR_VERSION
+NRF_IMAGE=localhost/zephyr-nrf52:$ZEPHYR_VERSION
 
 read -ra build_args <<< "${PODMAN_BUILD_ARGS:-}"
 read -ra run_args <<< "${PODMAN_RUN_ARGS:-}"
