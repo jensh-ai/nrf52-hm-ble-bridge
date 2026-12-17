@@ -89,6 +89,9 @@ static void print_exchange(const struct hm_xfer *x)
 		}
 		print_hex(l->data, l->len);
 	}
+	if (x->timeouts) {
+		printk("radio: %u waits timed out\n", x->timeouts);
+	}
 	if (x->log_lost) {
 		printk("RX %u more packets not logged\n", x->log_lost);
 	}
@@ -200,8 +203,10 @@ int main(void)
 		int64_t wait;
 
 		if (!load_serial()) {
+			printk("no inverter serial number: set it in the web app or "
+			       "with 'serial <12 digits>'\n");
 			ble_update(BLE_STATE_NO_SERIAL, NULL, 0);
-			k_sem_take(&hmcfg_changed, K_FOREVER);
+			k_sem_take(&hmcfg_changed, K_SECONDS(60));
 			continue;
 		}
 

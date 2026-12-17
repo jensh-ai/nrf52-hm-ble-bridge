@@ -27,6 +27,9 @@
 
 #define SLOT_WORK_US		((HM_SLOT_MS - 8) * 1000)	/* margin for switching */
 #define RX_DWELL_US		4000	/* per channel while hopping */
+#define DISABLE_TIMEOUT_US	200	/* DISABLE takes a few us */
+#define TX_TIMEOUT_US		5000	/* ramp-up + 32 bytes at 250 kbit/s: ~1.6 ms */
+#define HFCLK_TIMEOUT_MS	100
 
 /* AhoyDTU channel list for HM inverters */
 static const uint8_t channels[] = { 3, 23, 40, 61, 75 };
@@ -37,6 +40,7 @@ static uint8_t tx_buf[2 + HM_MAX_PACKET];
 static uint8_t rx_buf[2 + HM_MAX_PACKET];
 static uint8_t ack_buf[2];
 static uint8_t tx_pid;
+static uint32_t radio_timeouts;	/* waits that did not end, see hm_xfer */
 
 /* ---- time ---------------------------------------------------------------- */
 
@@ -81,6 +85,33 @@ static uint32_t nrf24_base(const uint8_t id[4])
 
 /* ---- radio ----------------------------------------------------------------- */
 
+/*
+ * Wait for the DISABLED event, at most timeout_us. Every wait in the slot
+ * is bounded: the slot runs in interrupt context, and a radio that never
+ * reaches the expected state must not hang the whole firmware.
+ */
+static bool wait_disabled(uint32_t timeout_us)
+{
+	uint32_t end = after_us(timeout_us);
+
+	while (!NRF_RADIO->EVENTS_DISABLED) {
+		if (!before(now(), end)) {
+			radio_timeouts++;
+			return false;
+		}
+	}
+	NRF_RADIO->EVENTS_DISABLED = 0;
+	return true;
+}
+
+/* Power cycle: all registers back to reset values, state DISABLED */
+static void radio_power_cycle(void)
+{
+	NRF_RADIO->POWER = 0;
+	NRF_RADIO->POWER = 1;
+	NRF_RADIO->INTENCLR = 0xFFFFFFFF;
+}
+
 static void radio_disable(void)
 {
 	NRF_RADIO->SHORTS = 0;
@@ -89,17 +120,12 @@ static void radio_disable(void)
 	}
 	NRF_RADIO->EVENTS_DISABLED = 0;
 	NRF_RADIO->TASKS_DISABLE = 1;
-	while (!NRF_RADIO->EVENTS_DISABLED) {
-	}
-	NRF_RADIO->EVENTS_DISABLED = 0;
+	wait_disabled(DISABLE_TIMEOUT_US);
 }
 
 static void radio_setup(const struct hm_xfer *x)
 {
-	/* Power cycle: all registers back to reset values */
-	NRF_RADIO->POWER = 0;
-	NRF_RADIO->POWER = 1;
-	NRF_RADIO->INTENCLR = 0xFFFFFFFF;
+	radio_power_cycle();
 
 	NRF_RADIO->MODE = RADIO_MODE_NRF_250KBIT;
 	NRF_RADIO->TXPOWER = RADIO_TXPOWER_TXPOWER_Pos8dBm;
@@ -130,14 +156,14 @@ static void radio_setup(const struct hm_xfer *x)
 static void radio_shutdown(void)
 {
 	radio_disable();
-	NRF_RADIO->INTENCLR = 0xFFFFFFFF;
-	NRF_RADIO->POWER = 0;
-	NRF_RADIO->POWER = 1;
+	radio_power_cycle();
 }
 
 /* Transmit buf to logical address addr and wait until done */
-static void radio_send(uint8_t channel, uint8_t addr, uint8_t *buf)
+static bool radio_send(uint8_t channel, uint8_t addr, uint8_t *buf)
 {
+	bool done;
+
 	radio_disable();
 	NRF_RADIO->FREQUENCY = channel;
 	NRF_RADIO->TXADDRESS = addr;
@@ -145,10 +171,12 @@ static void radio_send(uint8_t channel, uint8_t addr, uint8_t *buf)
 	NRF_RADIO->SHORTS = RADIO_SHORTS_READY_START_Msk | RADIO_SHORTS_END_DISABLE_Msk;
 	NRF_RADIO->EVENTS_DISABLED = 0;
 	NRF_RADIO->TASKS_TXEN = 1;
-	while (!NRF_RADIO->EVENTS_DISABLED) {
-	}
-	NRF_RADIO->EVENTS_DISABLED = 0;
+	done = wait_disabled(TX_TIMEOUT_US);
 	NRF_RADIO->SHORTS = 0;
+	if (!done) {
+		radio_disable();
+	}
+	return done;
 }
 
 static void radio_rx_start(uint8_t channel)
@@ -208,7 +236,10 @@ static void exchange(struct hm_xfer *x)
 	tx_buf[1] = (uint8_t)(tx_pid << 1);	/* NO_ACK = 0: ACK requested */
 	tx_pid = (tx_pid + 1) & 0x03;
 	memcpy(&tx_buf[2], x->tx, x->tx_len);
-	radio_send(channels[x->tx_channel_idx], 0, tx_buf);
+	if (!radio_send(channels[x->tx_channel_idx], 0, tx_buf)) {
+		radio_shutdown();
+		return;
+	}
 
 	while (before(now(), end) && !hm_frames_complete(x->frames)) {
 		uint32_t hop = after_us(RX_DWELL_US);
@@ -286,10 +317,16 @@ static int hfclk_request(struct onoff_client *cli)
 	if (err < 0) {
 		return err;
 	}
-	do {
+	for (int64_t end = k_uptime_get() + HFCLK_TIMEOUT_MS;;) {
 		err = sys_notify_fetch_result(&cli->notify, &res);
-	} while (err == -EAGAIN);
-	return err ? err : res;
+		if (err != -EAGAIN) {
+			return err ? err : res;
+		}
+		if (k_uptime_get() > end) {
+			onoff_cancel_or_release(hfclk_mgr, cli);
+			return -ETIMEDOUT;
+		}
+	}
 }
 
 int hm_radio_exchange(struct hm_xfer *x)
@@ -302,6 +339,7 @@ int hm_radio_exchange(struct hm_xfer *x)
 	int err;
 
 	x->rx_count = 0;
+	radio_timeouts = 0;
 	x->log_cnt = 0;
 	x->log_lost = 0;
 
@@ -321,5 +359,6 @@ int hm_radio_exchange(struct hm_xfer *x)
 	}
 
 	onoff_release(hfclk_mgr);
+	x->timeouts = (uint8_t)MIN(radio_timeouts, 255U);
 	return err;
 }

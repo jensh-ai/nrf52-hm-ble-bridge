@@ -34,6 +34,7 @@ struct hm_xfer {
 	int8_t rssi;		/* last received frame, dBm */
 	uint8_t rx_count;	/* packets received in this slot */
 	uint8_t rx_channel_idx;	/* channel of the last received frame */
+	uint8_t timeouts;	/* radio waits that timed out (should be 0) */
 	struct hm_rx_log log[HM_RX_LOG_MAX];
 	uint8_t log_cnt;	/* entries in log */
 	uint8_t log_lost;	/* packets that did not fit into log */
