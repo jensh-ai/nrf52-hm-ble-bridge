@@ -3,10 +3,18 @@
 How the firmware talks to a Hoymiles HM inverter over the air, and how it
 offers the values over Bluetooth LE.
 
-The inverter side follows [AhoyDTU](https://github.com/lumapu/ahoy)
-(`src/hm/Radio.h`, `NrfRadio.h`, `hmDefines.h`, `utils/crc.cpp`) and was
-verified with an HM-2ch inverter (HM-600/700/800 class). All serial numbers
-and values in this document are invented examples.
+The inverter protocol was reverse engineered by the community in the
+mikrocontroller.net thread
+[Wechselrichter Hoymiles HM-xxxx 2,4 GhZ Nordic Protokoll?](https://www.mikrocontroller.net/topic/525778)
+and implemented in [AhoyDTU](https://github.com/lumapu/ahoy); this document
+summarises what this firmware uses of it (reference: AhoyDTU's
+`src/hm/Radio.h`, `NrfRadio.h`, `hmDefines.h`, `utils/crc.cpp` and its
+[protocol description](https://github.com/lumapu/ahoy/blob/main/doc/hoymiles-format-description.md)).
+New here are the nRF52840 radio settings (section 1), the observations on
+timing and channels (section 5), the radio sharing with Bluetooth
+(section 7) and the Bluetooth interface (section 8). Verified with an HM-2ch
+inverter (HM-600/700/800 class). All serial numbers and values in this
+document are invented examples. Not affiliated with Hoymiles.
 
 ## 1. Air interface
 
@@ -241,7 +249,7 @@ To leave room for the slots the device asks for a connection interval of
 
 ## 8. Bluetooth LE interface
 
-Device name `Hoymiles BLE`, advertising the service UUID.
+Device name `HM-BLE Bridge`, advertising the service UUID.
 
 | | UUID |
 |---|---|

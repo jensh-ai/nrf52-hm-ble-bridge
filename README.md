@@ -1,7 +1,13 @@
-# hoymiles-nrf52-probe
+# HM-BLE Bridge
 
-Hoymiles HM inverter to Bluetooth LE bridge on a nice!nano (nRF52840), with
-a Web Bluetooth app.
+Bridge from Hoymiles HM series inverters to Bluetooth LE on a nice!nano
+(nRF52840), with a Web Bluetooth app.
+
+> This is an independent hobby project. It is not affiliated with,
+> endorsed by or supported by Hoymiles. "Hoymiles" and the model names are
+> used only to describe which inverters it works with. The firmware only
+> reads values; it sends no commands that change the inverter's behaviour.
+> Use at your own risk.
 
 The nRF52840 talks to the inverter directly with its own radio, without an
 nRF24L01+: nRF24-compatible Enhanced ShockBurst at 250 kbit/s, a mode the
@@ -9,8 +15,10 @@ nRF52840 no longer documents (`RADIO->MODE = 2`) but still supports. The
 values are printed on the USB console and offered in a GATT service; the web
 app in `web/` shows them on a phone or PC.
 
+This project stands on the shoulders of the community that reverse
+engineered the Hoymiles protocol, see [Credits](#credits).
+
 Protocol (radio, packets, payload layouts, BLE record): [docs/protocol.md](docs/protocol.md).
-It follows [AhoyDTU](https://github.com/lumapu/ahoy).
 
 Supported: HM-300/350/400 (1 input), HM-600/700/800 (2 inputs),
 HM-1200/1500 (4 inputs). Tested with a 2-input model. Not supported: HMS/HMT
@@ -42,7 +50,7 @@ RX ch40 -59dBm len23 frame 3 | 95 12 34 56 78 12 34 56 78 83 00 00 00 80 03 E8 F
 
 A GitHub Action (`.github/workflows/pages.yml`) builds the firmware, runs the
 host test and publishes `web/index.html` together with the firmware image
-(`firmware/hoymiles-ble.uf2`, `firmware/version.json`) on GitHub Pages. The
+(`firmware/hm-ble-bridge.uf2`, `firmware/version.json`) on GitHub Pages. The
 page needs Chrome or Edge (Web Bluetooth; not Firefox, not Safari/iOS).
 
 With the page alone you can:
@@ -111,3 +119,32 @@ Web Bluetooth needs a secure context (https or localhost):
 ```sh
 cd web && python3 -m http.server 8000    # then open http://localhost:8000
 ```
+
+## Credits
+
+Everything this project knows about the inverter protocol comes from the
+work of others:
+
+- The community in the mikrocontroller.net thread
+  [Wechselrichter Hoymiles HM-xxxx 2,4 GhZ Nordic Protokoll?](https://www.mikrocontroller.net/topic/525778),
+  started in 2021/2022, who reverse engineered the protocol. The Ahoy
+  protocol description names among others sorbit (started the thread),
+  Martin (DTU and RF analysis), Hubi (protocol analysis), Marcel (analysis,
+  logging and interpretation) and Pascal A. / pasarn (datagram fields,
+  CRC-8).
+- [AhoyDTU](https://github.com/lumapu/ahoy) (lumapu, grindylow and
+  contributors), which grew out of that thread. Its sources and its
+  [protocol description](https://github.com/lumapu/ahoy/blob/main/doc/hoymiles-format-description.md)
+  were the reference for addresses, packet layout, CRCs, channels and
+  payload layouts used here. AhoyDTU is licensed under
+  [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/);
+  no source code was copied from it.
+- [OpenDTU](https://github.com/tbnobody/OpenDTU), the sister project for
+  the ESP32.
+- [Zephyr RTOS](https://zephyrproject.org), Nordic's nrfx and Arm's CMSIS,
+  which the firmware is built on, and the
+  [Adafruit nRF52 bootloader](https://github.com/adafruit/Adafruit_nRF52_Bootloader)
+  on the nice!nano.
+
+Licenses of the code contained in the firmware image:
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

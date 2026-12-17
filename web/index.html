@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hoymiles BLE</title>
+<title>HM-BLE Bridge</title>
 <style>
 	:root {
 		--bg: #f4f5f2;
@@ -85,7 +85,7 @@
 <body>
 <main>
 	<header>
-		<h1>Hoymiles BLE</h1>
+		<h1>HM-BLE Bridge</h1>
 		<button id="connect">Verbinden</button>
 	</header>
 	<div id="status" class="status"><span class="dot"></span><span id="status-text">Nicht verbunden</span></div>
@@ -161,7 +161,7 @@
 				Firmware schreiben:
 				<div class="row">
 					<button id="fw-write" class="secondary" hidden>Auf NICENANO schreiben</button>
-					<a id="fw-download" href="firmware/hoymiles-ble.uf2" download>hoymiles-ble.uf2 herunterladen</a>
+					<a id="fw-download" href="firmware/hm-ble-bridge.uf2" download>hm-ble-bridge.uf2 herunterladen</a>
 				</div>
 				<span class="hint" id="fw-write-hint">Die Datei auf das Laufwerk NICENANO kopieren.</span>
 			</li>
@@ -172,6 +172,14 @@
 	<p class="hint">
 		Werte vom Wechselrichter, gelesen von einem nice!nano (nRF52840) über
 		Bluetooth LE. Der Verlauf gilt nur für diese Sitzung.
+	</p>
+	<p class="hint">
+		Unabhängiges Hobbyprojekt, nicht mit Hoymiles verbunden. Das
+		Protokoll hat die Community im
+		<a href="https://www.mikrocontroller.net/topic/525778">mikrocontroller.net-Forum</a>
+		entschlüsselt und <a href="https://github.com/lumapu/ahoy">AhoyDTU</a>
+		umgesetzt. Lizenzen der Firmware-Bestandteile:
+		<a href="THIRD_PARTY_NOTICES.md">Third-party notices</a>.
 	</p>
 </main>
 
@@ -185,7 +193,7 @@ const CTRL_UUID = "cdc20004-500c-4445-9023-0b9e91358410";
 
 const CTRL_BOOTLOADER = 0x01;
 const ZEPHYR_USB_VID = 0x2fe3;
-const FW_URL = "firmware/hoymiles-ble.uf2";
+const FW_URL = "firmware/hm-ble-bridge.uf2";
 
 const STATE_NO_DATA = 0;
 const STATE_OK = 1;
@@ -534,7 +542,7 @@ async function writeFirmware() {
 	}
 	fwMessage("Schreibe " + Math.round(data.byteLength / 1024) + " KB …");
 	try {
-		const file = await dir.getFileHandle("hoymiles-ble.uf2", { create: true });
+		const file = await dir.getFileHandle("hm-ble-bridge.uf2", { create: true });
 		const out = await file.createWritable();
 		await out.write(data);
 		await out.close();

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Hoymiles HM inverter to Bluetooth LE bridge for the nice!nano (nRF52840)
+HM-BLE Bridge: Hoymiles HM inverter to Bluetooth LE bridge for the nice!nano (nRF52840)
 plus a Web Bluetooth app. The nRF52840 radio talks nRF24-compatible
 ShockBurst at 250 kbit/s (undocumented `RADIO->MODE = 2`) directly to the
 inverter. Protocol and BLE record: `docs/protocol.md`; keep it in sync with
@@ -20,7 +20,7 @@ inverter. Protocol and BLE record: `docs/protocol.md`; keep it in sync with
 - `src/console.[ch]` USB console commands, `src/bootloader.[ch]` reboot into
   the UF2 bootloader (1200 baud touch, BLE, console)
 - `.github/workflows/pages.yml` CI: host test, firmware build, GitHub Pages
-  with web app and `firmware/hoymiles-ble.uf2`
+  with web app and `firmware/hm-ble-bridge.uf2`
 - `web/index.html` Web Bluetooth app, single file, no dependencies
 - `tests/test_proto.c` host test with the invented example from the docs
 - `boards/nicekeyboards/nice_nano` board definition,
@@ -30,6 +30,12 @@ inverter. Protocol and BLE record: `docs/protocol.md`; keep it in sync with
   layers from other local builds are reused. The image has only the
   hal_nordic and cmsis modules (no tinycrypt, no mbedtls).
 - Docs and code must not refer to other (private) repositories.
+- `THIRD_PARTY_NOTICES.md` licenses of code in the firmware image; update it
+  when modules or libraries change. Credits for the protocol work are in
+  README.md; keep them when editing.
+- Independent project, not affiliated with Hoymiles: no Hoymiles logos, no
+  product names that suggest an official product, and no commands that
+  change the inverter's behaviour (read only).
 - `scripts/build.sh` container build, flash and test script
 
 ## Build

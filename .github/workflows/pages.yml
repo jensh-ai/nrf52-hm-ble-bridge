@@ -52,8 +52,8 @@ jobs:
       - name: Assemble site
         run: |
           mkdir -p site/firmware
-          cp web/index.html site/
-          cp build/zephyr/zephyr.uf2 site/firmware/hoymiles-ble.uf2
+          cp web/index.html THIRD_PARTY_NOTICES.md site/
+          cp build/zephyr/zephyr.uf2 site/firmware/hm-ble-bridge.uf2
           printf '{"version":"%s","date":"%s"}\n' \
             "$(git describe --always --dirty)" \
             "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > site/firmware/version.json

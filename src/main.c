@@ -187,7 +187,7 @@ int main(void)
 	}
 
 	k_msleep(3000);	/* time to open the USB terminal */
-	printk("\nHoymiles BLE bridge %s, inverter %s\n", FW_VERSION,
+	printk("\nHM-BLE Bridge %s, inverter %s\n", FW_VERSION,
 	       hmcfg_serial(serial) ? serial : "not configured");
 	printk("commands: serial [<12 digits>], bootloader, help\n");
 	console_init();
