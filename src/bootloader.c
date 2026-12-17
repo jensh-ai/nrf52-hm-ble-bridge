@@ -3,6 +3,7 @@
  */
 
 #include <zephyr/kernel.h>
+#include <zephyr/init.h>
 #include <zephyr/sys/reboot.h>
 #include <zephyr/drivers/uart/cdc_acm.h>
 #include <soc.h>
@@ -45,6 +46,39 @@ static void dte_rate_cb(const struct device *dev, uint32_t rate)
 		bootloader_enter();
 	}
 }
+
+/*
+ * After copying a UF2 image the Adafruit bootloader starts the application
+ * without a reset and leaves the crystal oscillator (HFXO) running. The
+ * clock driver then triggers HFCLKSTART again, no HFCLKSTARTED event
+ * follows, and every request for the high frequency clock waits forever:
+ * the inverter radio never gets its clock (Bluetooth still works, it does
+ * not wait for that event). Stop the HFXO before the clock driver
+ * initialises, so it starts from the same state as after a reset.
+ */
+#define HFXO_STOP_TIMEOUT_US	1000
+
+static int hfxo_handover(void)
+{
+	uint32_t running = CLOCK_HFCLKSTAT_STATE_Msk |
+			   (CLOCK_HFCLKSTAT_SRC_Xtal << CLOCK_HFCLKSTAT_SRC_Pos);
+
+	if ((NRF_CLOCK->HFCLKSTAT & running) != running) {
+		return 0;
+	}
+	NRF_CLOCK->TASKS_HFCLKSTOP = 1;
+	for (int i = 0; i < HFXO_STOP_TIMEOUT_US; i++) {
+		if ((NRF_CLOCK->HFCLKSTAT & running) != running) {
+			break;
+		}
+		k_busy_wait(1);
+	}
+	NRF_CLOCK->EVENTS_HFCLKSTARTED = 0;
+	return 0;
+}
+
+/* before the clock driver (PRE_KERNEL_1, CONFIG_CLOCK_CONTROL_INIT_PRIORITY) */
+SYS_INIT(hfxo_handover, PRE_KERNEL_1, 0);
 
 void bootloader_init(void)
 {
