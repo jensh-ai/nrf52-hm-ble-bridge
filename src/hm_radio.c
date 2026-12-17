@@ -178,6 +178,23 @@ static void send_ack(uint8_t channel, uint8_t s1)
 
 /* ---- exchange (slot context) ------------------------------------------------ */
 
+static void log_packet(struct hm_xfer *x, uint8_t channel, const uint8_t *pkt,
+		       uint8_t len, int frame)
+{
+	struct hm_rx_log *l;
+
+	if (x->log_cnt >= HM_RX_LOG_MAX) {
+		x->log_lost++;
+		return;
+	}
+	l = &x->log[x->log_cnt++];
+	l->len = len;
+	l->channel = channel;
+	l->rssi = x->rssi;
+	l->frame = (int8_t)frame;
+	memcpy(l->data, pkt, len);
+}
+
 static void exchange(struct hm_xfer *x)
 {
 	uint32_t end = after_us(SLOT_WORK_US);
@@ -217,7 +234,8 @@ static void exchange(struct hm_xfer *x)
 			x->rssi = -(int8_t)NRF_RADIO->RSSISAMPLE;
 			x->rx_count++;
 			x->rx_channel_idx = idx;
-			hm_frames_add(x->frames, pkt, len, x->inv);
+			log_packet(x, channels[idx], pkt, len,
+				   hm_frames_add(x->frames, pkt, len, x->inv));
 
 			/* stay on a channel that delivers */
 			radio_rx_start(channels[idx]);
@@ -236,6 +254,11 @@ static int slot_handler(void *context)
 }
 
 /* ---- thread API ------------------------------------------------------------- */
+
+uint8_t hm_radio_channel(uint8_t idx)
+{
+	return channels[idx % CHANNEL_CNT];
+}
 
 static struct onoff_manager *hfclk_mgr;
 
@@ -270,6 +293,8 @@ int hm_radio_exchange(struct hm_xfer *x)
 	int err;
 
 	x->rx_count = 0;
+	x->log_cnt = 0;
+	x->log_lost = 0;
 
 	/* The crystal oscillator must run during the whole slot */
 	err = hfclk_request(&cli);

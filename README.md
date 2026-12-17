@@ -22,9 +22,15 @@ HM-1200/1500 (4 inputs). Tested with a 2-input model. Not supported: HMS/HMT
 - acknowledges every frame and requests missing frames again
 - shares the radio with Bluetooth LE: each exchange runs in a 60 ms time
   slot granted by the Bluetooth link layer
-- USB console: decoded values, e.g. (invented)
+- USB console: every request and every received packet as hex (packets
+  the firmware could not use are marked `ignored`), then the decoded values,
+  e.g. (invented)
 
 ```
+TX ch23: 15 12 34 56 78 83 AB CD EF 80 0B 00 6B 21 D5 19 00 00 00 00 00 00 00 00 84 D8 46
+RX ch03 -55dBm len27 frame 1 | 95 12 34 56 78 12 34 56 78 01 00 01 01 38 02 00 06 3D 01 31 01 F2 05 EF 00 01 BD
+RX ch03 -55dBm len27 frame 2 | 95 12 34 56 78 12 34 56 78 02 E2 40 00 01 D4 C1 03 4D 03 2C 09 0E 13 86 0B 8A 53
+RX ch40 -59dBm len23 frame 3 | 95 12 34 56 78 12 34 56 78 83 00 00 00 80 03 E8 FF DD 00 07 E2 60 DA
 #42 HM-2ch -55dBm  AC 231.8V 1.28A 295.4W 49.98Hz PF 1.000 Q 0.0var -3.5C evt 7
    DC1 31.2V 5.12A 159.7W  today 845Wh  total 123.456kWh
    DC2 30.5V 4.98A 151.9W  today 812Wh  total 120.001kWh

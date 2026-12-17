@@ -102,6 +102,37 @@ static void print_data(uint32_t poll, const struct hm_data *d, int8_t rssi)
 	}
 }
 
+/* Raw packets as hex, for analysis */
+static void print_hex(const uint8_t *p, size_t len)
+{
+	for (size_t i = 0; i < len; i++) {
+		printk(" %02X", p[i]);
+	}
+	printk("\n");
+}
+
+static void print_exchange(const struct hm_xfer *x)
+{
+	printk("TX ch%02u:", hm_radio_channel(x->tx_channel_idx));
+	print_hex(x->tx, x->tx_len);
+
+	for (int i = 0; i < x->log_cnt; i++) {
+		const struct hm_rx_log *l = &x->log[i];
+
+		if (l->frame > 0) {
+			printk("RX ch%02u %ddBm len%2u frame %d |", l->channel,
+			       l->rssi, l->len, l->frame);
+		} else {
+			printk("RX ch%02u %ddBm len%2u ignored |", l->channel,
+			       l->rssi, l->len);
+		}
+		print_hex(l->data, l->len);
+	}
+	if (x->log_lost) {
+		printk("RX %u more packets not logged\n", x->log_lost);
+	}
+}
+
 /* ---- polling -------------------------------------------------------------- */
 
 static struct hm_frames frames;
@@ -135,6 +166,8 @@ static int poll_inverter(struct hm_data *d)
 		err = hm_radio_exchange(&xfer);
 		if (err) {
 			printk("radio slot failed (%d)\n", err);
+		} else {
+			print_exchange(&xfer);
 		}
 		if (hm_frames_complete(&frames)) {
 			break;

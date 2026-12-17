@@ -9,6 +9,17 @@
 #include <stdint.h>
 #include "hm_proto.h"
 
+#define HM_RX_LOG_MAX		24
+
+/* A received packet, kept for the console (printing is not possible in the slot) */
+struct hm_rx_log {
+	uint8_t len;
+	uint8_t channel;
+	int8_t rssi;
+	int8_t frame;		/* result of hm_frames_add(): frame number or 0 */
+	uint8_t data[HM_MAX_PACKET];
+};
+
 /* One exchange with the inverter, executed in a single radio time slot */
 struct hm_xfer {
 	/* in */
@@ -23,7 +34,13 @@ struct hm_xfer {
 	int8_t rssi;		/* last received frame, dBm */
 	uint8_t rx_count;	/* packets received in this slot */
 	uint8_t rx_channel_idx;	/* channel of the last received frame */
+	struct hm_rx_log log[HM_RX_LOG_MAX];
+	uint8_t log_cnt;	/* entries in log */
+	uint8_t log_lost;	/* packets that did not fit into log */
 };
+
+/* RF channel (MHz above 2400) of a channel index */
+uint8_t hm_radio_channel(uint8_t idx);
 
 /* Duration of one radio slot */
 #define HM_SLOT_MS		60
